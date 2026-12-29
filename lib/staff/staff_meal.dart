@@ -229,4 +229,3 @@ DateTime? india(Object? v) {
 /// The start of a day in India, as the database wants it.
 String indiaMidnight(DateTime d) => '${isoDate(d)}T00:00:00+05:30';
 String clock(DateTime t) => LiveApi.clockText('${t.hour}:${t.minute.toString().padLeft(2, '0')}');
-

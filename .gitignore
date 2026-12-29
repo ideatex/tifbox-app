@@ -43,3 +43,33 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+
+# Nested Git repositories
+tifbox_admin/.git/
+tifbox_web/.git/
+
+# Node.js dependencies
+**/node_modules/
+
+# Next.js
+tifbox_admin/.next/
+tifbox_admin/.next-test/
+tifbox_admin/out/
+tifbox_admin/*.tsbuildinfo
+
+# Vite
+tifbox_web/dist/
+tifbox_web/.vite_cache/
+
+# Generated build files
+android/build/
+**/coverage/
+
+# Environment files and secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Local environment configuration
+env.json

@@ -612,8 +612,8 @@ BEGIN
     v_date := start_date;
 
     -- 1. Get Plan Pricing Info
-    SELECT price, meals_count INTO v_price, v_plan_meals 
-    FROM public.plans 
+    SELECT price, meals_count INTO v_price, v_plan_meals
+    FROM public.plans
     WHERE id = plan_id;
 
     IF v_price IS NULL OR v_plan_meals IS NULL OR v_plan_meals = 0 THEN
@@ -623,17 +623,17 @@ BEGIN
     v_per_meal_price := v_price / v_plan_meals;
 
     -- 2. Find user default address
-    SELECT id INTO v_address_id 
-    FROM public.addresses 
-    WHERE user_id = target_user_id 
-    ORDER BY is_default DESC, created_at DESC 
+    SELECT id INTO v_address_id
+    FROM public.addresses
+    WHERE user_id = target_user_id
+    ORDER BY is_default DESC, created_at DESC
     LIMIT 1;
 
     -- 3. Upsert user_credits balance
     INSERT INTO public.user_credits (user_id, meal_balance, total_granted_meals, updated_at)
     VALUES (target_user_id, meals_qty, meals_qty, now())
-    ON CONFLICT (user_id) 
-    DO UPDATE SET 
+    ON CONFLICT (user_id)
+    DO UPDATE SET
         meal_balance = public.user_credits.meal_balance + EXCLUDED.meal_balance,
         total_granted_meals = public.user_credits.total_granted_meals + EXCLUDED.total_granted_meals,
         updated_at = now();
@@ -642,9 +642,9 @@ BEGIN
     WHILE v_count < meals_qty LOOP
         -- Skip dates that already have a meal scheduled for this slot
         IF NOT EXISTS (
-            SELECT 1 FROM public.meals_ledger 
-            WHERE user_id = target_user_id 
-            AND delivery_date = v_date 
+            SELECT 1 FROM public.meals_ledger
+            WHERE user_id = target_user_id
+            AND delivery_date = v_date
             AND slot = target_slot::public.meal_slot
             AND status != 'cancelled'::public.meal_status
         ) THEN
@@ -665,12 +665,12 @@ BEGIN
                 v_per_meal_price,
                 v_address_id
             );
-            
+
             v_count := v_count + 1;
         END IF;
-        
+
         v_date := v_date + 1;
-        
+
         -- Safety break to prevent infinite loop if many dates are taken
         IF v_date > start_date + interval '90 days' THEN
             EXIT;
@@ -679,7 +679,7 @@ BEGIN
 
     -- 5. Update user_credits with usage stats and outstanding amount
     UPDATE public.user_credits
-    SET 
+    SET
         meal_balance = meal_balance - v_count,
         total_used_meals = total_used_meals + v_count,
         outstanding_amount = COALESCE(outstanding_amount, 0) + (v_count * v_per_meal_price),
@@ -689,11 +689,11 @@ BEGIN
     -- 6. Log Transaction
     INSERT INTO public.credit_transactions (user_id, admin_id, type, amount, meals_count, note)
     VALUES (
-        target_user_id, 
-        current_admin_id, 
-        'GRANT', 
-        (v_count * v_per_meal_price), 
-        v_count, 
+        target_user_id,
+        current_admin_id,
+        'GRANT',
+        (v_count * v_per_meal_price),
+        v_count,
         admin_note || ' (Scheduled ' || v_count || ' meals)'
     );
 
@@ -710,7 +710,7 @@ BEGIN
 
     -- Update user_credits
     UPDATE public.user_credits
-    SET 
+    SET
         outstanding_amount = GREATEST(0, outstanding_amount - settle_amount),
         settled_amount = settled_amount + settle_amount,
         updated_at = now()
@@ -732,18 +732,18 @@ DECLARE
 BEGIN
     v_month := EXTRACT(MONTH FROM CURRENT_DATE);
     v_year := EXTRACT(YEAR FROM CURRENT_DATE);
-    
+
     -- Fetch the limit from settings, fallback to 10 if not found
-    SELECT monthly_limit INTO v_limit 
-    FROM public.user_credit_settings 
+    SELECT monthly_limit INTO v_limit
+    FROM public.user_credit_settings
     WHERE user_id = p_user_id;
-    
+
     IF v_limit IS NULL THEN v_limit := 10; END IF;
 
     INSERT INTO public.user_monthly_pay_later_credits (user_id, month, year, credit_limit, available_credits)
     VALUES (p_user_id, v_month, v_year, v_limit, v_limit)
-    ON CONFLICT (user_id, month, year) 
-    DO UPDATE SET 
+    ON CONFLICT (user_id, month, year)
+    DO UPDATE SET
         credit_limit = EXCLUDED.credit_limit,
         available_credits = EXCLUDED.credit_limit - public.user_monthly_pay_later_credits.used_credits,
         updated_at = now();
@@ -1323,7 +1323,7 @@ BEGIN
     END IF;
 
     UPDATE public.monthly_credits
-    SET 
+    SET
         total_credits = total_credits + adjustment,
         remaining_credits = remaining_credits + adjustment,
         updated_at = now()
@@ -1596,21 +1596,21 @@ BEGIN
 
     -- 5. Insert/Update Profile (The trigger will have already created the profile, but we ensure it's correct)
     INSERT INTO public.profiles (
-        id, 
-        email, 
-        full_name, 
-        role, 
+        id,
+        email,
+        full_name,
+        role,
         referral_code,
         status
     ) VALUES (
-        new_user_id, 
-        new_email, 
-        new_name, 
+        new_user_id,
+        new_email,
+        new_name,
         new_role::public.user_role,
         ref_code,
         'active'
     )
-    ON CONFLICT (id) DO UPDATE 
+    ON CONFLICT (id) DO UPDATE
     SET full_name = EXCLUDED.full_name;
 
     RETURN new_user_id;
@@ -1631,7 +1631,7 @@ BEGIN
 
     -- Create user (reuse existing logic if possible, or direct insert for simplicity in RPC)
     -- Using the previously defined admin_create_user logic but adapted
-    
+
     -- Check existence
     IF EXISTS (SELECT 1 FROM auth.users WHERE email = new_email) THEN
         RAISE EXCEPTION 'User already exists';
@@ -1639,25 +1639,25 @@ BEGIN
 
     new_user_id := gen_random_uuid();
 
-    -- Insert into auth.users (Mocking auth.users insert for RPC - in real Supabase this is done via API, 
+    -- Insert into auth.users (Mocking auth.users insert for RPC - in real Supabase this is done via API,
     -- but since we are simulating "Edge Function" logic via RPC for self-contained setup)
     -- Note: Direct insert to auth.users works if the role has permissions (postgres/service_role)
     -- SECURITY DEFINER should handle this.
-    
+
     INSERT INTO auth.users (
-        instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, 
+        instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
         raw_app_meta_data, raw_user_meta_data, created_at, updated_at
     ) VALUES (
-        '00000000-0000-0000-0000-000000000000', new_user_id, 'authenticated', 'authenticated', 
+        '00000000-0000-0000-0000-000000000000', new_user_id, 'authenticated', 'authenticated',
         new_email, crypt(new_password, gen_salt('bf')), now(),
-        '{"provider": "email", "providers": ["email"]}', 
+        '{"provider": "email", "providers": ["email"]}',
         jsonb_build_object('full_name', new_name), now(), now()
     );
 
     INSERT INTO auth.identities (
         id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at
     ) VALUES (
-        gen_random_uuid(), new_user_id, jsonb_build_object('sub', new_user_id, 'email', new_email), 
+        gen_random_uuid(), new_user_id, jsonb_build_object('sub', new_user_id, 'email', new_email),
         'email', now(), now(), now()
     );
 
@@ -1797,8 +1797,8 @@ BEGIN
 
     IF p_status = 'APPROVED' THEN
         -- Check available credits
-        SELECT available_credits INTO v_available 
-        FROM public.user_monthly_pay_later_credits 
+        SELECT available_credits INTO v_available
+        FROM public.user_monthly_pay_later_credits
         WHERE user_id = v_user_id AND month = v_month AND year = v_year;
 
         IF v_available IS NULL OR v_available <= 0 THEN
@@ -1806,8 +1806,8 @@ BEGIN
         END IF;
 
         -- Update order
-        UPDATE public.orders 
-        SET 
+        UPDATE public.orders
+        SET
             status = 'completed',
             payment_status = 'PAY_LATER',
             credit_request_status = 'APPROVED'
@@ -1820,7 +1820,7 @@ BEGIN
 
         -- Deduct credit
         UPDATE public.user_monthly_pay_later_credits
-        SET 
+        SET
             used_credits = used_credits + 1,
             available_credits = available_credits - 1,
             updated_at = now()
@@ -1832,8 +1832,8 @@ BEGIN
 
     ELSIF p_status = 'REJECTED' THEN
         -- Update order
-        UPDATE public.orders 
-        SET 
+        UPDATE public.orders
+        SET
             status = 'cancelled',
             payment_status = 'CANCELLED',
             credit_request_status = 'REJECTED'
@@ -2022,7 +2022,7 @@ BEGIN
     -- 2. Update password in auth.users
     -- Note: We use pgcrypto's crypt function to hash the password.
     -- Supabase Auth uses bcrypt (bf) by default.
-    UPDATE auth.users 
+    UPDATE auth.users
     SET encrypted_password = crypt(new_password, gen_salt('bf')),
         updated_at = now()
     WHERE id = target_user_id;
@@ -2108,13 +2108,13 @@ BEGIN
     END IF;
 
     UPDATE public.orders
-    SET 
+    SET
         payment_status = 'PAID'
     WHERE id = p_order_id;
 
     -- Log Audit
     INSERT INTO public.audit_logs (action, entity_type, entity_id, admin_id, details)
-    VALUES ('SETTLE_PAY_LATER_ORDER', 'order', p_order_id, auth.uid(), 
+    VALUES ('SETTLE_PAY_LATER_ORDER', 'order', p_order_id, auth.uid(),
             jsonb_build_object('amount', p_paid_amount, 'mode', p_payment_mode, 'ref', p_reference));
 END;
 $$;
@@ -2243,27 +2243,27 @@ DECLARE
     v_handover RECORD;
 BEGIN
     SELECT * INTO v_handover FROM public.tiffin_handovers WHERE id = p_handover_id;
-    
+
     IF v_handover IS NULL THEN
         RETURN jsonb_build_object('success', false, 'error', 'Handover record not found');
     END IF;
-    
+
     IF v_handover.delivery_partner_id != auth.uid() THEN
         RETURN jsonb_build_object('success', false, 'error', 'Unauthorized');
     END IF;
-    
+
     UPDATE public.tiffin_handovers
-    SET 
+    SET
         status = 'received_confirmed',
         received_at = now(),
         updated_at = now(),
         updated_by = auth.uid()
     WHERE id = p_handover_id;
-    
+
     -- Log event
     INSERT INTO public.tiffin_handover_events (handover_id, event_type, count, created_by)
     VALUES (p_handover_id, 'RECEIVED', v_handover.received_count, auth.uid());
-    
+
     RETURN jsonb_build_object('success', true);
 END;
 $$;
@@ -2275,28 +2275,28 @@ DECLARE
     v_handover RECORD;
 BEGIN
     SELECT * INTO v_handover FROM public.tiffin_handovers WHERE id = p_handover_id;
-    
+
     IF v_handover IS NULL THEN
         RETURN jsonb_build_object('success', false, 'error', 'Handover record not found');
     END IF;
-    
+
     IF v_handover.delivery_partner_id != auth.uid() THEN
         RETURN jsonb_build_object('success', false, 'error', 'Unauthorized');
     END IF;
-    
+
     UPDATE public.tiffin_handovers
-    SET 
+    SET
         returned_count = p_return_count,
         status = CASE WHEN p_return_count >= received_count THEN 'closed'::public.handover_status ELSE 'return_pending'::public.handover_status END,
         returned_at = now(),
         updated_at = now(),
         updated_by = auth.uid()
     WHERE id = p_handover_id;
-    
+
     -- Log event
     INSERT INTO public.tiffin_handover_events (handover_id, event_type, count, created_by)
     VALUES (p_handover_id, 'RETURNED', p_return_count, auth.uid());
-    
+
     RETURN jsonb_build_object('success', true);
 END;
 $$;
