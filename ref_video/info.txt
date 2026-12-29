@@ -1,0 +1,2 @@
+fps 30.0 frames 2826 size 720 1280 dur 94.2
+kept 73

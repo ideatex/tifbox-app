@@ -1,0 +1,32 @@
+{
+  "name": "tifbox-admin",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 5190",
+    "build": "next build && node scripts/flatten.mjs",
+    "preview": "node scripts/preview.mjs",
+    "typecheck": "tsc --noEmit",
+    "dev:stack": "node dev/stack.mjs",
+    "test:unit": "vitest run",
+    "test:pages": "node tests/run.mjs tdev tests/pages.mjs",
+    "test:e2e": "node tests/run.mjs tdev tests/e2e.mjs"
+  },
+  "dependencies": {
+    "@fontsource/poppins": "^6.0.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "@tanstack/react-query": "^5.109.0",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

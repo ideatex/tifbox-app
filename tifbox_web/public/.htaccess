@@ -1,0 +1,50 @@
+# Apache rules for the TIFBOX website (copied into dist by the build).
+Options -MultiViews -Indexes
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Encrypted connections only
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+  # Pages that moved
+  RewriteRule ^menu/?$ /meals [R=301,L]
+  RewriteRule ^app/?$ /download [R=301,L]
+  RewriteRule ^support/?$ /contact [R=301,L]
+
+  # Files that exist
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^ - [L]
+
+  # /plans is served from plans.html
+  RewriteCond %{DOCUMENT_ROOT}/$1.html -f
+  RewriteRule ^(.+?)/?$ /$1.html [L]
+  RewriteRule ^$ /index.html [L]
+
+  # Everything else: old addresses and pages that do not exist
+  RewriteRule . /app.html [L]
+</IfModule>
+
+<Files "apple-app-site-association">
+  ForceType application/json
+</Files>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css text/javascript application/javascript application/json image/svg+xml
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set Content-Security-Policy "frame-ancestors 'self'"
+  Header set Strict-Transport-Security "max-age=31536000"
+  Header set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+  Header set X-Content-Type-Options "nosniff"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
