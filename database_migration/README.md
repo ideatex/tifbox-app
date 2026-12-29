@@ -4,7 +4,7 @@ One project, `fktnwofpgioeabmaybzh`, serves the customer app, kitchen app, rider
 28 December 2026. Nothing came from the old website or its database.
 
 **Status:** installed, compared with the installation file, and tested through the real API with temporary accounts of
-every role (71 checks). Those accounts are removed. **Customers cannot sign in yet, because no SMS service is connected.**
+every role (85 checks, last on 29 December 2026 after the security update). Those accounts are removed. **Customers cannot sign in yet, because no SMS service is connected.**
 
 ## Before customers can use it
 

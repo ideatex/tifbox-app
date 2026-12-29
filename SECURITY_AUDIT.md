@@ -4,12 +4,12 @@
 
 ## 1. Result
 
-There were 25 findings: 4 high, 12 medium, 9 low, none critical. **24 are fixed and tested on local copies. One is open: the apps need your own
+There were 25 findings: 4 high, 12 medium, 9 low, none critical. **24 are fixed and tested. One is open: the apps need your own
 signing key.** No finding let an outsider read customer data or take over the system. The high ones needed a rider, a blocked staff member or
 a second admin.
 
-**The real project still has the old rules.** The update is rehearsed and ready, but changes the live database, so it waits for the owner's
-approval. The new kitchen and rider apps and the new panel need it, so they go out together.
+**The real project was updated on 29 December 2026** and passed the same 85 checks with temporary accounts, which are removed. The six
+Android apps and the panel are rebuilt to match. Older kitchen and rider apps no longer work properly.
 
 This is not a guarantee. It was a review and test by one party on copies with sample data. Have an independent
 test done before a large launch, and settle section 9 first.
@@ -106,6 +106,7 @@ person (not reachable from outside), the apps accepted a sign-in from any `tifbo
 | Attacks and rights to keep, on the database (`audit_attacks_test.sql`) | 74 of 74. Before the fixes 22 passed; some of the others test things that did not exist yet |
 | Older database tests | 289 of 289 |
 | Upgrade rehearsal: old version, update, then all roles through the API, with 14 new attack checks | 85 of 85 |
+| The same on the real project, with temporary accounts | 85 of 85 |
 | Admin panel in Chrome, checked in the database | 384 of 384 |
 | Every panel page at three widths, with the strict policy | 156 of 156 |
 | Panel calculations | 22 of 22 |
@@ -122,7 +123,7 @@ Checked against the OWASP lists for web, API and mobile apps (MASVS and MASTG, b
 
 | Priority | What | Who |
 |---|---|---|
-| 1 | Update the real database: `python setup.py update` in `database_migration`, then publish the new apps and panel | You decide |
+| 1 | Give people only the new apps, and put the new panel online with its hidden file `.htaccess` | You |
 | 2 | Make your own signing key before giving the apps to anyone (`tifbox_app/README.md`). With the test key, anybody can make a changed app that phones accept as an update | You |
 | 3 | Supabase > Authentication: codes of 6 digits, 10 minutes, 60 seconds between codes, a limit per hour, and CAPTCHA when SMS is on. Bots can otherwise run up the SMS bill. The apps need a small change before CAPTCHA can be switched on | You |
 | 4 | Two-step sign-in for admins. The panel does not have it yet | To be built |
