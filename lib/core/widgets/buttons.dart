@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../icons.dart';
 import '../tokens.dart';
 import 'pressable.dart';
 
@@ -8,14 +9,14 @@ enum TButtonVariant { primary, secondary, tonal, espresso, text, danger, success
 
 enum TButtonSize { lg, md, sm }
 
-/// The one button. Same 12 dp corners at every size; three heights (52 page
-/// action, 44 inside cards, 36 inline). Pass [trailingText] for a
+/// The one button. Soft 16 dp corners; three heights (56 page action, 46
+/// inside cards, 38 inline). Pass [trailingText] for a
 /// price-in-button CTA: label left, amount right.
 ///
-/// * primary: flat terracotta fill, the one main action per screen
+/// * primary: flat coral fill, the one main action per screen
 /// * secondary: outlined, the alternative action
-/// * tonal: peach fill, low-emphasis actions inside cards
-/// * espresso: on photos and dark promos
+/// * tonal: blush fill, low-emphasis actions inside cards
+/// * espresso: white, on photos and on the coral gradient
 /// * text: inline links ("View all", "Forgot password?")
 ///
 /// Disabled (no [onPressed]) is a solid grey-cream, not a faded colour.
@@ -63,45 +64,42 @@ class TButton extends StatelessWidget {
     final enabled = onPressed != null && !loading;
     final (Color, Color, Color?) look = switch (variant) {
       TButtonVariant.primary => (TColors.primary, TColors.onPrimary, null),
-      TButtonVariant.secondary => (TColors.surface, TColors.primary, TColors.primary),
+      TButtonVariant.secondary => (TColors.surface, TColors.primary, TColors.secondaryContainer),
       TButtonVariant.tonal => (TColors.secondaryContainer, TColors.onSecondaryContainer, null),
-      TButtonVariant.espresso => (TColors.espresso, TColors.onEspresso, null),
+      TButtonVariant.espresso => (TColors.surface, TColors.primary, null),
       TButtonVariant.text => (Colors.transparent, TColors.primary, null),
-      TButtonVariant.danger => (TColors.surface, TColors.error, TColors.error),
+      TButtonVariant.danger => (TColors.surface, TColors.error, TColors.errorContainer),
       TButtonVariant.success => (TColors.success, Colors.white, null),
     };
     final off = onPressed == null;
     final fg = off ? TColors.onDisabled : look.$2;
     final bg = !off ? look.$1 : variant == TButtonVariant.text ? Colors.transparent : TColors.disabled;
     final border = off ? null : look.$3;
-    final h = switch (size) { TButtonSize.lg => 52.0, TButtonSize.md => 44.0, TButtonSize.sm => 36.0 };
-    final radius = BorderRadius.circular(TRadius.md);
+    final h = switch (size) { TButtonSize.lg => 56.0, TButtonSize.md => 46.0, TButtonSize.sm => 38.0 };
+    final radius = BorderRadius.circular(size == TButtonSize.sm ? TRadius.sm : TRadius.md);
     final style = switch (size) { TButtonSize.lg => TText.titleMd, TButtonSize.md => TText.labelLg, TButtonSize.sm => TText.label };
     final pad = switch (size) { TButtonSize.lg => TSpace.xl, TButtonSize.md => TSpace.lg, TButtonSize.sm => TSpace.md };
     final iconSize = size == TButtonSize.sm ? TIcon.sm : TIcon.md;
 
-    final content = AnimatedSwitcher(
-      duration: TMotion.stateChange,
-      child: loading
-          ? SizedBox(key: const ValueKey('l'), width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: fg))
-          : trailingText != null
-              ? Row(key: const ValueKey('p'), children: [
-                  if (icon != null) ...[Icon(icon, size: iconSize, color: fg), const SizedBox(width: TSpace.sm)],
-                  Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(label, style: style.tint(fg), maxLines: 1))),
-                  const SizedBox(width: TSpace.md),
-                  RollingText(trailingText!, style: style.tint(fg).strong),
-                ])
-              : Row(
-              key: const ValueKey('c'),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[Icon(icon, size: iconSize, color: fg), const SizedBox(width: TSpace.sm)],
-                // A label shrinks a little before it would ever be cut off.
-                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: style.tint(fg), maxLines: 1))),
-                if (trailingIcon != null) ...[const SizedBox(width: TSpace.sm), Icon(trailingIcon, size: iconSize, color: fg)],
-              ],
-            ),
-    );
+    final label = trailingText != null
+        ? Row(children: [
+            if (icon != null) ...[Icon(icon, size: iconSize, color: fg), const SizedBox(width: TSpace.sm)],
+            Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(this.label, style: style.tint(fg), maxLines: 1))),
+            const SizedBox(width: TSpace.md),
+            RollingText(trailingText!, style: style.tint(fg).strong),
+          ])
+        : Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[Icon(icon, size: iconSize, color: fg), const SizedBox(width: TSpace.sm)],
+            // A label shrinks a little before it would ever be cut off.
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(this.label, style: style.tint(fg), maxLines: 1))),
+            if (trailingIcon != null) ...[const SizedBox(width: TSpace.sm), Icon(trailingIcon, size: iconSize, color: fg)],
+          ]);
+    // The label keeps its place under the spinner, so the button never
+    // changes size while it works.
+    final content = Stack(alignment: Alignment.center, children: [
+      Visibility.maintain(visible: !loading, child: label),
+      if (loading) Positioned.fill(child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: fg)))),
+    ]);
 
     return Semantics(
       enabled: enabled,
@@ -126,7 +124,7 @@ class TButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: bg,
             borderRadius: radius,
-            border: border == null ? null : Border.all(color: border, width: 1.4),
+            border: border == null ? null : Border.all(color: border, width: 1.6),
           ),
           alignment: edge == TButtonEdge.none ? Alignment.center : null,
           child: edge == TButtonEdge.none
@@ -138,10 +136,10 @@ class TButton extends StatelessWidget {
   }
 }
 
-/// Round 40px icon button on white with the soft web shadow (header
-/// notifications/cart, back button on photos). Optional dot or count badge.
+/// Round 42 dp icon button on white (header actions, back, over photos).
+/// Optional dot or count badge.
 class TIconButton extends StatelessWidget {
-  const TIconButton(this.icon, {super.key, this.onPressed, this.badge, this.dot = false, this.tooltip, this.filled = true, this.color, this.size = 40, this.background, this.edge = TButtonEdge.none});
+  const TIconButton(this.icon, {super.key, this.onPressed, this.badge, this.dot = false, this.tooltip, this.filled = true, this.color, this.size = 42, this.background, this.edge = TButtonEdge.none});
 
   /// Puts the circle flush with that side of its 48 dp tap area.
   final TButtonEdge edge;
@@ -160,7 +158,6 @@ class TIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final btn = Pressable(
       onTap: onPressed,
-      scale: 0.9,
       focusRadius: TRadius.full,
       semanticLabel: (badge ?? 0) > 0 && tooltip != null ? '$tooltip, $badge' : tooltip,
       child: SizedBox(
@@ -177,8 +174,6 @@ class TIconButton extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: background ?? (filled ? TColors.surface : Colors.transparent),
                   shape: BoxShape.circle,
-                  border: filled && background == null ? Border.all(color: TColors.hairline) : null,
-                  boxShadow: filled ? TShadow.soft : null,
                 ),
                 child: Icon(icon, size: TIcon.md, color: onPressed == null ? TColors.onDisabled : color ?? TColors.onSurface),
               ),
@@ -203,117 +198,61 @@ class TIconButton extends StatelessWidget {
   }
 }
 
-/// Favourite heart with a bounce on toggle (micro-interaction).
-class FavoriteButton extends StatefulWidget {
+/// Favourite heart. The filled heart fades in over the outline.
+class FavoriteButton extends StatelessWidget {
   const FavoriteButton({super.key, required this.active, required this.onChanged, this.size = 36});
   final bool active;
   final VoidCallback onChanged;
   final double size;
 
   @override
-  State<FavoriteButton> createState() => _FavoriteButtonState();
-}
-
-class _FavoriteButtonState extends State<FavoriteButton> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: TMotion.emphasis);
-  late final _scale = TweenSequence([
-    TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.35).chain(CurveTween(curve: Curves.easeOut)), weight: 40),
-    TweenSequenceItem(tween: Tween(begin: 1.35, end: 0.9), weight: 30),
-    TweenSequenceItem(tween: Tween(begin: 0.9, end: 1.0), weight: 30),
-  ]).animate(_c);
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      toggled: widget.active,
-      label: widget.active ? 'Remove from favourites' : 'Save kitchen',
-      child: Pressable(
-        haptic: false,
-        focusRadius: TRadius.full,
-        onTap: () {
-          HapticFeedback.lightImpact();
-          _c.forward(from: 0);
-          widget.onChanged();
-        },
-        child: SizedBox(
-          width: TSpace.minTouch,
-          height: TSpace.minTouch,
-          child: Center(
-            child: Container(
-              width: widget.size,
-              height: widget.size,
-              decoration: BoxDecoration(color: TColors.surface.withValues(alpha: 0.95), shape: BoxShape.circle, boxShadow: TShadow.soft),
-              child: ScaleTransition(
-                scale: _scale,
-                child: Icon(
-                  widget.active ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  size: 20,
-                  color: widget.active ? TColors.primary : TColors.onSurfaceVariant,
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        toggled: active,
+        label: active ? 'Remove from favourites' : 'Save kitchen',
+        child: Pressable(
+          haptic: false,
+          focusRadius: TRadius.full,
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onChanged();
+          },
+          child: SizedBox(
+            width: TSpace.minTouch,
+            height: TSpace.minTouch,
+            child: Center(
+              child: Container(
+                width: size,
+                height: size,
+                decoration: const BoxDecoration(color: TColors.surface, shape: BoxShape.circle),
+                child: AnimatedSwitcher(
+                  duration: TMotion.of(context, TMotion.surfaceExit),
+                  child: Icon(active ? TIcons.heartFill : TIcons.heart, key: ValueKey(active), size: TIcon.md, color: active ? TColors.primary : TColors.onSurfaceVariant),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }
 
-
-/// Micro-interaction: "Cart badge". A small count pill that pops (scale
-/// 1 → 1.35 → 1, 320ms) whenever the number goes up, so adding to cart or
-/// applying a filter is acknowledged where the eye already is. Still when
-/// the OS asks for reduced motion.
-class CountBadge extends StatefulWidget {
+/// A small count pill: unread alerts, live orders, filters in use.
+class CountBadge extends StatelessWidget {
   const CountBadge(this.count, {super.key});
   final int count;
 
   @override
-  State<CountBadge> createState() => _CountBadgeState();
-}
-
-class _CountBadgeState extends State<CountBadge> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 320));
-  late final _scale = TweenSequence<double>([
-    TweenSequenceItem(tween: Tween<double>(begin: 1, end: 1.35).chain(CurveTween(curve: Curves.easeOut)), weight: 40),
-    TweenSequenceItem(tween: Tween<double>(begin: 1.35, end: 1).chain(CurveTween(curve: Curves.elasticOut)), weight: 60),
-  ]).animate(_c);
-
-  @override
-  void didUpdateWidget(CountBadge old) {
-    super.didUpdateWidget(old);
-    if (widget.count > old.count && !TMotion.reduced(context)) _c.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) => ExcludeSemantics(
-        child: ScaleTransition(
-          scale: _scale,
-          child: Container(
-            constraints: const BoxConstraints(minWidth: 18),
-            height: 18,
-            padding: const EdgeInsets.symmetric(horizontal: TSpace.xs),
-            decoration: BoxDecoration(color: TColors.primary, borderRadius: TRadius.pill, border: Border.all(color: TColors.surface, width: 1.5)),
-            alignment: Alignment.center,
-            child: Text(widget.count > 99 ? '99+' : '${widget.count}', style: TText.micro.tint(Colors.white)),
-          ),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 18),
+          height: 18,
+          padding: const EdgeInsets.symmetric(horizontal: TSpace.xs),
+          decoration: BoxDecoration(color: TColors.primary, borderRadius: TRadius.pill, border: Border.all(color: TColors.surface, width: 1.5)),
+          alignment: Alignment.center,
+          child: Text(count > 99 ? '99+' : '$count', style: TText.micro.tint(Colors.white)),
         ),
       );
 }
-
 
 /// Micro-interaction: "Price update". When [text] changes (a total, a
 /// count) the old value slides up and out while the new one rises in, so

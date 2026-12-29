@@ -1,9 +1,23 @@
 import 'package:flutter/material.dart';
 
+import '../core/icons.dart';
+
+/// The one code demo sign-in accepts. The demo sends no SMS. Live sign-in never
+/// reads this: Supabase checks the code there.
+const demoOtp = '123456';
+
+/// Offer code that works in demo builds.
+const demoCoupon = 'DEMO50';
+
+/// When a meal is delivered. TIFBOX kitchens serve lunch and dinner, the slots
+/// in [offered]. [breakfast] stays only to show old records as what they were.
 enum MealSlot {
-  breakfast('Breakfast', 'B', Icons.wb_twilight_rounded, '7:30–9:30 AM'),
-  lunch('Lunch', 'L', Icons.wb_sunny_rounded, '12:00–2:30 PM'),
-  dinner('Dinner', 'D', Icons.nights_stay_rounded, '7:30–9:45 PM');
+  breakfast('Breakfast', 'B', TIcons.sunrise, '7:30–9:30 AM'),
+  lunch('Lunch', 'L', TIcons.sun, '12:00–2:30 PM'),
+  dinner('Dinner', 'D', TIcons.moon, '7:30–9:45 PM');
+
+  /// What can be ordered. Choices, filters and timings list these.
+  static const offered = [lunch, dinner];
 
   const MealSlot(this.label, this.short, this.icon, this.window);
   final String label;
@@ -13,11 +27,22 @@ enum MealSlot {
 }
 
 enum ThaliType {
-  student('Student Thali', 'Value', Icons.school_rounded),
-  office('Office Thali', 'Bestseller', Icons.work_rounded),
-  healthy('Healthy Thali', 'Low Oil', Icons.eco_rounded);
+  student('Student Thali', 'Value', TIcons.student),
+  office('Office Thali', 'Bestseller', TIcons.briefcase),
+  healthy('Healthy Thali', 'Low Oil', TIcons.leaf);
 
   const ThaliType(this.label, this.tag, this.icon);
+
+  /// The value stored in Supabase (`meal_type` enum).
+  String get code => name.toUpperCase();
+  static ThaliType? fromCode(String? c) {
+    final u = (c ?? '').toUpperCase();
+    for (final t in values) {
+      if (u.startsWith(t.code)) return t;
+    }
+    return null;
+  }
+
   final String label;
   final String tag;
   final IconData icon;
@@ -32,16 +57,17 @@ enum Diet {
   final String label;
 }
 
-/// Where an image comes from. Kitchen photos arrive as URLs from the API; the
-/// design falls back to a branded "food art" tile while loading or offline.
+/// Where an image comes from. [art] picks a typical dish for a meal without
+/// its own photo; [none] shows the TIFBOX tile for a kitchen without photos.
 class ImageRef {
   const ImageRef.asset(this.path) : url = null, art = null;
   const ImageRef.network(this.url) : path = null, art = null;
   const ImageRef.art(this.art) : path = null, url = null;
+  const ImageRef.none() : path = null, url = null, art = null;
 
   final String? path;
   final String? url;
-  final int? art; // seed for the branded fallback art
+  final int? art; // which stand-in dish
 }
 
 class Meal {
@@ -97,9 +123,12 @@ class Kitchen {
     this.freeDelivery = false,
     this.verified = true,
     this.fssai = true,
+    this.vendorName,
+    this.available = true,
+    this.lat,
+    this.lng,
     this.phone = '+919876543210',
     this.timings = const {
-      MealSlot.breakfast: '7:30–9:30 AM',
       MealSlot.lunch: '12:00–2:30 PM',
       MealSlot.dinner: '7:30–9:45 PM',
     },
@@ -122,59 +151,36 @@ class Kitchen {
   final bool freeDelivery;
   final bool verified;
   final bool fssai;
+
+  /// The person or business behind the kitchen, when it differs from [name].
+  final String? vendorName;
+
+  /// False when the kitchen takes no orders right now (no slot switched on).
+  final bool available;
+
+  /// Roughly where the kitchen is, for the map. These are people's homes, so
+  /// the position is rounded to about 100 m.
+  final double? lat;
+  final double? lng;
   final String phone;
   final Map<MealSlot, String> timings;
 
-  /// "Lunch & Dinner", or "All meals" when every slot is served.
-  String get slotNames => slots.length == MealSlot.values.length ? 'All meals' : MealSlot.values.where(slots.contains).map((s) => s.label).join(' & ');
-  String get slotShort => MealSlot.values.where(slots.contains).map((s) => s.short).join(' · ');
+  /// "Lunch & Dinner", "Lunch" or "Dinner".
+  String get slotNames => MealSlot.offered.where(slots.contains).map((s) => s.label).join(' & ');
+  String get slotShort => MealSlot.offered.where(slots.contains).map((s) => s.short).join(' · ');
   String get distance => '${distanceKm.toStringAsFixed(1)} km';
-}
-
-enum PlanKind {
-  single('Single Order', 'Just this order, delivered today', 1),
-  trial('Trial Plan', 'Valid 3 days · 1 meal/day', 3),
-  weekly('Weekly', '7 days validity', 7),
-  halfMonthly('Half Monthly', '15 days validity', 15),
-  monthly('Monthly', '30 days validity', 30);
-
-  const PlanKind(this.label, this.subtitle, this.days);
-  final String label;
-  final String subtitle;
-  final int days;
-}
-
-class PlanOption {
-  const PlanOption({required this.kind, required this.timesPerDay, required this.price, this.saveTag});
-  final PlanKind kind;
-  final int timesPerDay; // One/Two/Three Time
-  final int price;
-  final String? saveTag;
-
-  int get meals => kind == PlanKind.trial ? 3 : kind.days * timesPerDay;
-  String get timesLabel => const ['One Time', 'Two Time', 'Three Time'][timesPerDay - 1];
-  String get title => switch (kind) {
-        PlanKind.single => 'Single Order',
-        PlanKind.trial => '3-Day Starter Tiffin',
-        _ => '${kind.label} $timesLabel Plan',
-      };
-
-  @override
-  bool operator ==(Object other) => other is PlanOption && other.kind == kind && other.timesPerDay == timesPerDay;
-  @override
-  int get hashCode => Object.hash(kind, timesPerDay);
 }
 
 /// The eight delivery stages, shared by the customer and partner apps.
 enum OrderStage {
-  placed('Order Placed', Icons.receipt_long_rounded),
-  accepted('Vendor Accepted', Icons.storefront_rounded),
-  preparing('Preparing', Icons.soup_kitchen_rounded),
-  ready('Order Ready', Icons.takeout_dining_rounded),
-  handedOver('Handed Over', Icons.handshake_rounded),
-  pickedUp('Order Picked Up', Icons.two_wheeler_rounded),
-  delivered('Delivered', Icons.home_rounded),
-  returned('Tiffin Returned', Icons.recycling_rounded);
+  placed('Order Placed', TIcons.receipt),
+  accepted('Vendor Accepted', TIcons.store),
+  preparing('Preparing', TIcons.cooking),
+  ready('Order Ready', TIcons.handover),
+  handedOver('Handed Over', TIcons.handshake),
+  pickedUp('Order Picked Up', TIcons.bike),
+  delivered('Delivered', TIcons.home),
+  returned('Tiffin Returned', TIcons.recycle);
 
   const OrderStage(this.label, this.icon);
   final String label;
@@ -200,9 +206,38 @@ class SlotTracking {
   final String? eta;
 }
 
+/// Where one of the two daily meals goes and who cooks it.
+class SlotDelivery {
+  const SlotDelivery({required this.slot, this.kitchen, required this.address});
+  final MealSlot slot;
+
+  /// Null while TIFBOX looks for a kitchen.
+  final Kitchen? kitchen;
+  final Address address;
+  String get kitchenName => kitchen?.name ?? 'Finding a kitchen';
+}
+
+/// Orders and plans whose lunch and dinner are kept apart.
+mixin TwoDeliveries {
+  Kitchen get kitchen;
+
+  /// Empty when every meal comes from [kitchen] to one address.
+  List<SlotDelivery> get deliveries;
+  SlotDelivery? deliveryOf(MealSlot s) => deliveries.where((d) => d.slot == s).firstOrNull;
+  bool get twoAddresses => deliveries.map((d) => d.address.full).toSet().length > 1;
+
+  /// "Annapurna Rasoi", or both names when two kitchens cook.
+  String get kitchenNames => deliveries.isEmpty ? kitchen.name : deliveries.map((d) => d.kitchenName).toSet().join(' & ');
+}
+
 enum OrderState { live, scheduled, completed, cancelled }
 
-class Order {
+/// Cash on Delivery only: an order is paid once the delivery partner has
+/// recorded the cash, never before.
+/// [checking]: the customer sent a UPI payment and the kitchen looks for it.
+enum PayState { due, checking, partial, paid }
+
+class Order with TwoDeliveries {
   const Order({
     required this.id,
     required this.kitchen,
@@ -213,17 +248,43 @@ class Order {
     required this.address,
     required this.tracking,
     this.discount = 0,
+    this.walletUsed = 0,
     this.planTitle,
     this.dateLabel = 'Today',
+    this.reference,
+    this.pay = PayState.due,
+    this.upi = false,
+    this.rateMealId,
+    this.deliveries = const [],
   });
 
+  @override
+  final List<SlotDelivery> deliveries;
+
+  /// The delivered meal a rating is stored against.
+  final String? rateMealId;
+
+  /// Short reference shown to people. [id] is the database key.
+  final String? reference;
+  String get ref => reference ?? id;
+  final PayState pay;
+
+  /// Paid to the kitchen by UPI, not in cash at the door.
+  final bool upi;
+  bool get waitsForUpi => upi && pay == PayState.due && (state == OrderState.live || state == OrderState.scheduled);
+  String get payLabel => total == 0 ? 'Wallet' : upi ? 'UPI' : 'COD';
+
   final String id;
+  @override
   final Kitchen kitchen;
   final List<OrderLine> lines;
   final String placedAt;
   final OrderState state;
   final int total;
   final int discount;
+
+  /// Wallet credit already taken off [total].
+  final int walletUsed;
   final Address address;
   final List<SlotTracking> tracking;
   final String? planTitle;
@@ -235,7 +296,14 @@ class Order {
 
 enum SubStatus { active, onHold, expired }
 
-class Subscription {
+/// One delivery day of a plan.
+class PlanDay {
+  const PlanDay(this.date, {this.held = false});
+  final DateTime date;
+  final bool held;
+}
+
+class Subscription with TwoDeliveries {
   const Subscription({
     required this.id,
     required this.title,
@@ -247,9 +315,33 @@ class Subscription {
     required this.status,
     required this.slots,
     this.resumesOn,
+    this.address,
+    this.upcoming,
+    this.reference,
+    this.kitchenBreak,
+    this.deliveries = const [],
   });
+
+  @override
+  final List<SlotDelivery> deliveries;
+
+  /// Days on which the kitchen itself pauses this plan. Those meals have moved
+  /// to the end of it, so [validUntil] is already the new last day.
+  final ({String days, String? reason, bool now, String kitchen})? kitchenBreak;
+
+  final String? reference;
+  String get ref => reference ?? id;
+
+  /// Where this plan is delivered.
+  final String? address;
+
+  /// Next deliveries, soonest first; null when the source has no day detail.
+  final List<PlanDay>? upcoming;
+  bool get hasHold => status == SubStatus.onHold || (upcoming?.any((d) => d.held) ?? false);
+
   final String id;
   final String title;
+  @override
   final Kitchen kitchen;
   final String meal;
   final int used;
@@ -262,7 +354,7 @@ class Subscription {
   int get left => total - used;
 }
 
-enum NotifKind { order, offer, tiffin, plan }
+enum NotifKind { order, offer, tiffin, plan, payment, general }
 
 class AppNotification {
   const AppNotification({required this.id, required this.kind, required this.title, required this.body, required this.ago, this.read = false, this.orderId});
@@ -274,101 +366,65 @@ class AppNotification {
   final bool read;
   final String? orderId;
 
+  AppNotification get asRead => AppNotification(id: id, kind: kind, title: title, body: body, ago: ago, read: true, orderId: orderId);
+
   IconData get icon => switch (kind) {
-        NotifKind.order => Icons.two_wheeler_rounded,
-        NotifKind.offer => Icons.local_offer_rounded,
-        NotifKind.tiffin => Icons.check_circle_rounded,
-        NotifKind.plan => Icons.bento_rounded,
+        NotifKind.order => TIcons.bike,
+        NotifKind.offer => TIcons.tag,
+        NotifKind.tiffin => TIcons.checkCircle,
+        NotifKind.plan => TIcons.tiffin,
+        NotifKind.payment => TIcons.cash,
+        NotifKind.general => TIcons.info,
       };
 }
 
 class Address {
-  const Address({required this.id, required this.label, required this.line, this.phone = '+91 98765 43210', this.isDefault = false});
+  const Address({required this.id, required this.label, required this.line, this.phone = '', this.isDefault = false, this.landmark, this.locality, this.city, this.pincode, this.lat, this.lng});
   final String id;
   final String label;
+
+  /// Flat, building and street, as the customer typed it.
   final String line;
   final String phone;
   final bool isDefault;
+  final String? landmark;
+  final String? locality;
+  final String? city;
+  final String? pincode;
+  final double? lat;
+  final double? lng;
+
+  /// Kitchens can only be matched to an address with a known position.
+  bool get hasPin => lat != null && lng != null;
+
+  /// Everything a delivery partner needs, without repeating a part that the
+  /// customer already typed into [line].
+  String get full {
+    final parts = [line.trim()];
+    for (final p in [landmark, locality, city, pincode]) {
+      final v = p?.trim() ?? '';
+      if (v.isNotEmpty && !parts.join(', ').toLowerCase().contains(v.toLowerCase())) parts.add(v);
+    }
+    return parts.where((p) => p.isNotEmpty).join(', ');
+  }
+
+  Address copyWith({String? id, String? label, String? line, String? phone, bool? isDefault, String? landmark, String? locality, String? city, String? pincode, double? lat, double? lng}) => Address(
+        id: id ?? this.id,
+        label: label ?? this.label,
+        line: line ?? this.line,
+        phone: phone ?? this.phone,
+        isDefault: isDefault ?? this.isDefault,
+        landmark: landmark ?? this.landmark,
+        locality: locality ?? this.locality,
+        city: city ?? this.city,
+        pincode: pincode ?? this.pincode,
+        lat: lat ?? this.lat,
+        lng: lng ?? this.lng,
+      );
 
   IconData get icon => switch (label) {
-        'Home' => Icons.home_rounded,
-        'Office' => Icons.work_rounded,
-        _ => Icons.location_on_rounded,
+        'Home' => TIcons.home,
+        'Office' || 'Work' => TIcons.briefcase,
+        _ => TIcons.mapPin,
       };
-}
-
-// ---------------------------------------------------------------- Partner app
-
-enum DeliveryStatus {
-  assigned('New', Icons.notifications_active_rounded),
-  accepted('To Pickup', Icons.storefront_rounded),
-  pickedUp('On the way', Icons.two_wheeler_rounded),
-  delivered('Delivered', Icons.check_circle_rounded);
-
-  const DeliveryStatus(this.label, this.icon);
-  final String label;
-  final IconData icon;
-}
-
-class Delivery {
-  const Delivery({
-    required this.id,
-    required this.orderId,
-    required this.slot,
-    required this.window,
-    required this.customer,
-    required this.customerPhone,
-    required this.address,
-    required this.landmark,
-    required this.kitchen,
-    required this.kitchenAddress,
-    required this.items,
-    required this.cod,
-    required this.distanceKm,
-    required this.status,
-    this.collectTiffin = false,
-    this.notes,
-    this.earning = 35,
-    this.completedAt,
-  });
-
-  final String id;
-  final String orderId;
-  final MealSlot slot;
-  final String window;
-  final String customer;
-  final String customerPhone;
-  final String address;
-  final String landmark;
-  final String kitchen;
-  final String kitchenAddress;
-  final List<String> items;
-  final int cod;
-  final double distanceKm;
-  final DeliveryStatus status;
-  final bool collectTiffin;
-  final String? notes;
-  final int earning;
-  final String? completedAt;
-
-  Delivery copyWith({DeliveryStatus? status, String? completedAt}) => Delivery(
-        id: id,
-        orderId: orderId,
-        slot: slot,
-        window: window,
-        customer: customer,
-        customerPhone: customerPhone,
-        address: address,
-        landmark: landmark,
-        kitchen: kitchen,
-        kitchenAddress: kitchenAddress,
-        items: items,
-        cod: cod,
-        distanceKm: distanceKm,
-        status: status ?? this.status,
-        collectTiffin: collectTiffin,
-        notes: notes,
-        earning: earning,
-        completedAt: completedAt ?? this.completedAt,
-      );
 }

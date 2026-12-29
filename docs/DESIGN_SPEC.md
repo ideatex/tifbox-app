@@ -1,5 +1,7 @@
 # TIFBOX Mobile — Design Specification
 
+> **Section 14 (v8) is the current design.** Where sections 1–13 name other colours, fonts, icons, sizes or screen layouts, section 14 wins.
+
 Flutter Material 3 · Android-first · primary artboard **390 × 844**
 Customer app (`lib/main.dart`) and Delivery Partner app (`lib/main_partner.dart`) share one design system (`lib/core`).
 
@@ -118,6 +120,8 @@ Icons: Material Symbols Rounded via Flutter `Icons.*_rounded`, matching the webs
 
 ## 3. Customer app — screens
 
+> **Changed by §13.** Welcome, Onboarding, Location Permission, the map, Menu, Cart, Checkout and guest browsing were removed, and the ordering screens below were replaced by the five steps in §13.
+
 Bottom navigation (signed-in shell): **Home · Orders · Plans (Subscriptions) · Alerts (Notifications) · Profile**. Labels are shortened to fit 78 px tabs at 390 wide; screen-reader labels use the full names. The Kitchens tab from the website moves to Home ("See all") because the brief asks for Notifications in the bar.
 
 Guest browsing: Welcome → onboarding → location → Home works without an account. Login is requested at **Place Order** (and from Welcome/Profile), so first-time users see food before a form.
@@ -177,7 +181,7 @@ Every data screen has the three states below unless noted. Preview them from **S
 ### 3.8 OTP Verification
 - **Layout:** SMS icon well · "Enter 6-digit OTP" · "We sent a code to +91 …" + "Change number" · 6 OTP boxes · resend countdown (00:30 → "Resend OTP") · sticky "Verify & Continue".
 - **Interactions:** Auto-advance boxes, paste/SMS autofill (`oneTimeCode`), auto-submit on the 6th digit, active box ring.
-- **Error:** Wrong code → boxes turn red, shake, haptic, "Incorrect code. 2 attempts left." (demo: `000000`).
+- **Error:** Wrong code → boxes turn red, shake, haptic, "Incorrect code. 2 attempts left." (demo: any code except `123456`).
 
 ### 3.9 Forgot Password
 - **Layout:** Lock-reset icon · "Find your account" · Mobile or Email · sticky "Send Reset Code".
@@ -237,7 +241,7 @@ Mobile version of the website card, enhanced:
   1. Full-bleed 300 h photo carousel (Hero from card). A floating top bar (back · share · favourite) sits over the photo and turns solid with the kitchen name once scrolled.
   2. **Info card overlapping the photo by 56 px** (radius 20): offer badge · name + verified · diet · cuisine · distance · three stats split by hairlines: **Rating** ★ 4.9 (420) → Reviews · **Delivery** 25–35 min · **Thali from** ₹99/meal · FSSAI badge.
   3. Address row with "Directions" · **WhatsApp** (green) + **Call Kitchen**.
-  4. **Segmented jump bar: Menu · Plans · Reviews · About** (scrolls to the section under the top bar).
+  4. **Segmented jump bar: Meals · Plans · Reviews · About** (scrolls to the section under the top bar).
   5. Menu: segmented Breakfast/Lunch/Dinner → MealCards for that slot.
   6. Subscription Plans: Trial, Weekly, Half Monthly, Monthly with "from" prices; "Save 18%".
   7. Customer Reviews: 2 previews + "See all 420".
@@ -348,6 +352,8 @@ Mobile version of the website card, enhanced:
 
 ## 4. Delivery Partner app — screens
 
+> Replaced on 2026-12-28. The rider app now shows only data from the database. See [STAFF_APPS.md](STAFF_APPS.md).
+
 Same tokens, more espresso and larger targets for use on the move. Bottom navigation: **Dashboard · Today · Assigned · History · Profile**. Irreversible actions use **Slide to confirm**.
 
 ### P1 Login
@@ -441,7 +447,7 @@ A food-delivery UI reference video was used as the visual direction. Its pattern
 | Floating dark pill tab bar | `TBottomNav` espresso pill, terracotta active capsule, labels kept (customer + partner) |
 | Rounded-rect buttons, soft glow, price inside the CTA | `TButton` radius 14, tucked glow, `trailingText` on Menu, Plan, Cart, Address, Checkout, meal sheet |
 | Info card overlapping the hero photo with 3 stats | Kitchen Detail `_InfoCard` (Rating · Delivery · Thali from) |
-| Menu / Reviews / Info pill tabs | Kitchen Detail segmented jump bar; `TSegmented` component |
+| Meals / Reviews / Info pill tabs | Kitchen Detail segmented jump bar; `TSegmented` component |
 | Item customisation sheet | Meal details sheet: contents, slot choice, quantity, price CTA |
 | Inline promo field + "See your offers" + applied chip | Cart/Checkout `PromoCard` |
 | Light "− 2 +" stepper | `QuantityStepper`: white pill, neutral minus, terracotta plus |
@@ -599,3 +605,140 @@ Every screen was opened at 360×690, 390×844 and 430×932 with a 44 dp status b
 - **Primary actions stay on screen** at 360×690; content above them scrolls.
 
 **Checks:** `test/alignment_test.dart` fails if a page-level block or back button leaves the margin, or fixed text sits under a system bar. `flutter test tool/align_audit_test.dart` lists every near miss in `build/align.txt`; rails, tab-bar labels and nested insets appear there by design.
+
+---
+
+## 13. v7: one guided journey (Dec 2026)
+
+**Loader → Splash → Sign in → Location → Kitchen → Meal category → Plan → Payment → Confirmation.**
+Cart, promo codes, single orders and guest checkout are gone; every order is one of the five plans the business sells.
+
+**Frame**
+- One `JourneyScreen` holds all five ordering steps: `StepHeader`, scrolling content, `StepBar` with the choice and one coral button at the bottom. No step numbers or progress bar (see §15).
+- Back moves one step and never drops a choice. "Change" on the payment step opens any earlier step.
+- Changing an earlier choice clears only the later choices that no longer fit it.
+
+**Rules**
+- Tapping a meal on a kitchen page or in search opens the Plan step with that meal chosen. Back returns to that page. The Meal step appears only when no meal was tapped ("Order from this kitchen") or after "Change".
+- Meal categories, plans, prices, start-date limits and slots come from the database. Nothing is listed in the code.
+- A plan asks only for what it needs: a one-time plan needs one slot, a two-time plan two. Continue is off until a plan is picked. Then the button names what is missing ("Choose a start date"); the first tap leads there, the next one explains it.
+- Payment shows the full summary and one confirmation. It says cash is *due*, never *paid*, until the rider's collection is recorded.
+- The button locks on the first tap, and every attempt carries the same request id, so a retry cannot place a second order.
+
+**From the reference video:** cream background, coral actions, large rounded kitchen cards with swipeable photos, step progress, fixed bottom bar. **Kept from TIFBOX:** logo, colours, fonts and wording.
+
+**Components added:** `StepHeader`, `StepBar`, `TSpinner`, `SelectKitchenCard`, `KitchenRating`, `LocationPicker`, `RadiusPicker`, `AddressOptionCard`. **Removed:** cart bar, quantity stepper.
+
+---
+
+## 14. v8: full redesign from the reference video (Dec 2026)
+
+The flow, business rules and backend calls of v7 are unchanged. Everything the customer sees is new.
+
+**From the video:** cream pages, white cards, navy text, coral actions, Poppins, line icons, large food photos with white titles on them, small uppercase section labels, green prices and tags, the red "try first" card, numbered progress circles, filled coral selection, blush-to-yellow tips.
+**TIFBOX's own:** the real tiffin-carrier logo, its green and orange, tiffin plans and wording.
+
+### 14.1 Foundations
+
+| Role | Value | Use |
+|---|---|---|
+| `primary` | `#D23F2B` coral | Actions, selection, plan prices |
+| `success` | `#147A36` green | Price per meal, veg, rating, done |
+| `primaryContainer` | `#F36C21` logo orange | Artwork only |
+| `secondaryContainer` | `#FCE1DB` blush | Icon wells, tags, quiet buttons |
+| `canvas` / `surface` | `#FFF5EB` / `#FFFFFF` | Every page / every card and bar |
+| `onSurface` / `onSurfaceVariant` | `#171A2B` / `#5B6073` | Text / secondary text |
+
+- **Type:** Poppins 400–700, bundled. `overline` is the section label.
+- **Corners:** 10 tags, 16 buttons and fields, 22 cards and photos, 30 sheets.
+- **Icons:** `TIcons` only (Lucide line icons, plus five solid marks). A test rejects any other icon.
+- **Photos:** 17 bundled food photos, credits in `assets/food/CREDITS.md`. They illustrate cuisines, demo kitchens and dishes without a photo. A real kitchen without photos shows a TIFBOX tile, never a stock photo.
+
+### 14.2 New shared components
+
+`PhotoCard` (words on a photo) · `HeroCard` (coral card) · `TagOnEdge` (tag over a card's edge) · `RecommendedTag` · `Reveal` (staggered entrance) · `TMap`, `TMapPin`, `MapPin` (street map) · `FromPrice` · plate artwork in `EmptyState`.
+
+### 14.3 Screens
+
+| Screen | What changed |
+|---|---|
+| Launch, loader, splash | Cream launch screen and new app icon; the logo springs in while a full thali rises and turns into place |
+| Sign in | Food photo with the logo, form on a rounded sheet |
+| Register, code, passwords | Centred title, icon beside the heading, white fields and code boxes |
+| Home | Greeting, address line, photo banner, round cuisine tiles, red trial card, tall photo rail, photo kitchen cards. An unfinished order replaces the banner with its progress |
+| Search, filters, sort | Photo tiles to browse by type, larger results, coral chips and ticks |
+| Location | Map of the chosen address; full-screen map to place the pin exactly |
+| Kitchen | Name on the photo, distance, rating, slots, price and one button |
+| Meal | Wide photo cards with contents and price |
+| Plan | Red trial card, "Best value" tag, coral price, date and slot cards |
+| Payment, confirmation | Photo summary, separate choices, price and payment blocks |
+| Kitchen page | Name on the photo, three fact tiles, dish cards, map of the area |
+| Orders, tracking | Live progress on the card; tracking opens on a map with a status card over it |
+| Plans, hold | Photo header, usage ring, highlighted next delivery |
+| Alerts, profile, addresses, reviews, help, settings | Grouped sections, coral profile card with stats, map on each address, photo banner in Help |
+| Partner app | Same system: status tiles, coral task cards, new header |
+
+### 14.4 Maps
+
+- `TMap` draws OpenStreetMap tiles with the credit always visible. Offline it shows a plain street pattern, and pins still work.
+- **OpenStreetMap's public server is for light use.** Before a wide launch, build with a tile provider: `--dart-define=MAP_TILES=https://…/{z}/{x}/{y}.png`.
+- Tracking shows the kitchen, the customer and the order's stage. It shows no rider position, because no rider location is recorded.
+- A kitchen's position is rounded to about 100 m, since kitchens are people's homes.
+
+### 14.5 Motion
+
+Replaced by §15. The pin still lifts while the map moves. All motion is skipped when the phone asks for reduced motion.
+
+---
+
+## 15. v9: a still, fast interface (Dec 2026)
+
+These rules replace every earlier note about press scale, bounces, shakes, staggered entrances and step progress. `docs/PERFORMANCE_AUDIT.md` has the reasons and measurements; `test/performance_test.dart` fails when one is broken.
+
+**Nothing moves when it is tapped**
+- Press feedback is a dim (`TOpacity.pressed`), never a change of size.
+- Selection is painted over a card or fills a chip. It never adds a border, icon or width to the layout.
+- A bar at the bottom keeps its height: `StepBar.top` always holds a line, either the choice or what to choose next.
+- A loading button keeps its label's space under the spinner.
+- The page scrolls by itself only after a button that says where it leads.
+- A message that may appear under a field has its space kept free.
+
+**Motion that remains:** short fades for steps and loaded content, page transitions, sheets, the segmented thumb, the rolling price, the success tick, the live dot.
+
+**Loading**
+- Placeholders are only for data the app has never seen. Screens read through `AppState.load…` and pass `cached:` to `AsyncView`.
+- Filters and sorting work on what is loaded.
+- A failed refresh keeps what is on screen and says so.
+
+**Rebuilding:** screens and small parts listen with `AppSelect`, not `context.app`, when they need only a few values.
+
+**Meal slots:** lunch and dinner only (`MealSlot.offered`). `MealSlot.breakfast` exists only to name old records.
+
+## 16. v10: sign-in by code, people and meal holds (28 Dec 2026)
+
+Replaces 3.6 to 3.10 for customers. There is no email, password, registration or reset screen in the customer app.
+
+- **Sign in or join:** mobile number, "Send code". A pasted "+91" number loses its country code, not its last digits.
+- **Code:** 6 digits, sent when complete. Works for 10 minutes, 5 wrong tries, a new code after 60 seconds, 5 codes an hour.
+- **Your name:** only for a new number, cannot be skipped. Letters only.
+- **Messages:** every field says what to enter, in one line below it ("Enter a 6-digit pincode"). All rules are in
+  `lib/core/validate.dart`, and the database checks them again.
+- **Kitchen app:** Customers, Riders and Meal holds are on the Kitchen tab. A running or coming hold also shows on Today.
+- **Kitchen closed, in the customer app:** closed days stay visible in the date list, marked "Closed", and cannot be chosen.
+  A running plan says which days are left out, that no meal is lost, and the new end date.
+
+## 17. v11: two addresses, and dates that never move by themselves (28 Dec 2026)
+
+The order journey keeps its steps. Everything here happens inside "Plan" and "Payment".
+
+- **Two addresses.** Plans with lunch and dinner show one card, "Same address for both", switched on. Switched off, the customer picks the
+  meal's other address. If the first kitchen delivers there, nothing more is asked. If not, a sheet says so by name and lists only kitchens
+  that deliver that meal to that address, with distance, rating, hours and meals. Nothing is chosen until "Continue". With no such kitchen,
+  the sheet says so and offers another address.
+- **One price.** The plan costs what the first kitchen asks. A second kitchen never changes the total.
+- **Dates.** The date strip shows only days on which every chosen meal can be delivered. If a chosen date stops being possible, the app shows
+  the cut-off alert with "Select Next Available Date" and "Choose Another Date". Closing it changes nothing. The app never picks another date,
+  meal or kitchen on its own. The check runs again before payment, and once more in the database.
+- **Pop-ups** come from `showTDialog` in `core/widgets/feedback.dart`.
+- **Orders and plans** name the kitchen and address of each meal when they differ. A meal without a kitchen reads "We are finding a kitchen
+  for you".

@@ -3,16 +3,16 @@ import 'package:flutter/services.dart';
 
 import '../tokens.dart';
 
-/// Micro-interaction: "Button press". Scales the child to [scale] while the
-/// finger is down (120ms, state-change token), fires a light haptic on tap.
-/// Use for every tappable card, tile and custom button.
+/// Micro-interaction: "Button press". Dims the child while the finger is down
+/// and fires a light haptic on tap. It never changes size or position, so
+/// nothing on screen moves under a finger. Use for every tappable card, tile
+/// and custom button.
 class Pressable extends StatefulWidget {
-  const Pressable({super.key, required this.child, this.onTap, this.onLongPress, this.scale = 0.97, this.haptic = true, this.semanticLabel, this.focusRadius = TRadius.md});
+  const Pressable({super.key, required this.child, this.onTap, this.onLongPress, this.haptic = true, this.semanticLabel, this.focusRadius = TRadius.md});
 
   final Widget child;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
-  final double scale;
   final bool haptic;
   final String? semanticLabel;
 
@@ -62,16 +62,11 @@ class _PressableState extends State<Pressable> {
         child: DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: _focused ? BoxDecoration(borderRadius: BorderRadius.circular(widget.focusRadius), border: Border.all(color: TColors.focus, width: 2)) : const BoxDecoration(),
-          child: AnimatedScale(
-          scale: _down && !TMotion.reduced(context) ? widget.scale : 1,
-          duration: TMotion.stateChange,
-          curve: TMotion.stateCurve,
           child: AnimatedOpacity(
-            opacity: _down ? 0.92 : 1,
+            opacity: _down ? TOpacity.pressed : 1,
             duration: TMotion.stateChange,
             child: widget.child,
           ),
-        ),
         ),
       ),
         ),

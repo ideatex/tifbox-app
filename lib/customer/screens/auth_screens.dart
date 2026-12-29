@@ -2,32 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../../core/launch.dart';
 import '../../core/ui.dart';
+import '../../core/validate.dart';
 import '../../data/app_state.dart';
-import 'shell.dart';
+import '../../data/models.dart';
+import 'journey_screen.dart';
 
-/// After auth: return `true` to the caller (checkout gate) or open the app.
-void _finishAuth(BuildContext context, bool returnResult) {
-  context.appRead.update(() => context.appRead.loggedIn = true);
-  if (returnResult) {
-    Navigator.of(context).popUntil((r) => r.settings.name == 'auth-gate' || r.isFirst);
-    if (Navigator.of(context).canPop()) Navigator.of(context).pop(true);
-  } else {
-    context.resetTo(const CustomerShell());
-  }
-}
-
-/// Opens login as a gate (e.g. before placing an order). Resolves to true
-/// when the user is signed in.
-Future<bool> ensureLoggedIn(BuildContext context) async {
-  if (context.appRead.loggedIn) return true;
-  final r = await Navigator.of(context).push<bool>(MaterialPageRoute(settings: const RouteSettings(name: 'auth-gate'), builder: (_) => const LoginScreen(returnResult: true)));
-  if (!context.mounted) return r ?? false;
-  return r ?? context.appRead.loggedIn;
-}
+String _message(Object e) => e is ApiException ? e.message : 'Something went wrong. Please try again.';
 
 class _AuthScaffold extends StatelessWidget {
-  const _AuthScaffold({required this.children, this.title, this.icon, this.heading, this.body, this.bodySpan, this.footer});
+  const _AuthScaffold({required this.children, this.title, this.icon, this.heading, this.body, this.bodySpan, this.footer, this.showBack = true});
+  final bool showBack;
   final String? title;
   final IconData? icon;
   final String? heading;
@@ -40,22 +26,29 @@ class _AuthScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: TColors.surface,
-        appBar: TAppBar(title: title, background: TColors.surface),
+        appBar: TAppBar(title: title, showBack: showBack),
         body: SafeArea(
           top: false,
           child: Column(children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.sm, TSpace.page, TSpace.xl),
+                padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.md, TSpace.page, TSpace.xl),
                 child: AutofillGroup(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    if (icon != null) ...[IconWell(icon!, size: 64, background: TColors.secondaryContainer), const SizedBox(height: TSpace.lg)],
-                    if (heading != null) Text(heading!, style: TText.display),
-                    if (body != null) ...[const SizedBox(height: TSpace.sm), Text(body!, style: TText.bodyLg.muted)],
-                    if (bodySpan != null) ...[const SizedBox(height: TSpace.sm), Text.rich(bodySpan!, style: TText.bodyLg.muted)],
-                    SizedBox(height: bodySpan == null ? TSpace.xl : TSpace.xs),
-                    ...children,
+                    Reveal(
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        if (icon != null) ...[IconWell(icon!, size: 56), const SizedBox(width: TSpace.lg)],
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(heading!, style: TText.headlineLg),
+                            const SizedBox(height: TSpace.xs),
+                            bodySpan == null ? Text(body!, style: TText.body.muted) : Text.rich(bodySpan!, style: TText.body.muted),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: TSpace.xl),
+                    Reveal(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children)),
                   ]),
                 ),
               ),
@@ -66,22 +59,67 @@ class _AuthScaffold extends StatelessWidget {
       );
 }
 
-String? _required(String? v, String msg) => (v == null || v.trim().isEmpty) ? msg : null;
+/// Sign-in: a photo of the food behind a rounded sheet with the form.
+class _HeroAuth extends StatelessWidget {
+  const _HeroAuth({required this.children, required this.footer});
+  final List<Widget> children;
+  final Widget footer;
 
-String? _idValidator(String? v) {
-  final r = _required(v, 'Enter your mobile number or email');
-  if (r != null) return r;
-  final s = v!.trim();
-  final isPhone = RegExp(r'^[6-9]\d{9}$').hasMatch(s.replaceAll(' ', '').replaceFirst('+91', ''));
-  final isEmail = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(s);
-  return isPhone || isEmail ? null : 'Enter a valid 10-digit mobile number or email';
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.sizeOf(context).height;
+    // On short phones the form matters more than the photo.
+    final hero = h < 720 ? 136.0 : h * .29;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: Column(children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Stack(children: [
+                SizedBox(
+                  height: hero + TSpace.section + TSpace.sm,
+                  width: double.infinity,
+                  child: Stack(fit: StackFit.expand, children: [
+                    const FoodImage(ImageRef.asset('assets/food/thali_dark.jpg')),
+                    const DecoratedBox(decoration: BoxDecoration(gradient: TColors.topScrim)),
+                    SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: TSpace.section + TSpace.sm),
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: TSpace.lg, vertical: TSpace.md),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(TRadius.lg)),
+                            child: const TifboxLogo(size: 44),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+                Container(
+                  margin: EdgeInsets.only(top: hero),
+                  padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.section, TSpace.page, TSpace.lg),
+                  decoration: const BoxDecoration(color: TColors.canvas, borderRadius: BorderRadius.vertical(top: Radius.circular(TRadius.xl))),
+                  child: AutofillGroup(child: Reveal(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children))),
+                ),
+              ]),
+            ),
+          ),
+          SafeArea(top: false, child: Padding(padding: const EdgeInsets.only(bottom: TSpace.sm), child: footer)),
+        ]),
+      ),
+    );
+  }
 }
 
-// ============================================================ 07 Login
+// ============================================================ 07 Sign in
 
+/// The only way in: a mobile number and the code sent to it. A number TIFBOX
+/// does not know yet gets a new account, and is asked for a name after that.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, this.returnResult = false});
-  final bool returnResult;
+  const LoginScreen({super.key});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -89,95 +127,9 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _form = GlobalKey<FormState>();
-  final _id = TextEditingController(text: '9876543210');
-  final _pw = TextEditingController();
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _id.dispose();
-    _pw.dispose();
-    super.dispose();
-  }
-
-  Future<void> _login() async {
-    if (!_form.currentState!.validate()) {
-      HapticFeedback.heavyImpact();
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      await context.api.login();
-      if (mounted) _finishAuth(context, widget.returnResult);
-    } catch (e) {
-      if (mounted) showTSnack(context, '$e', tone: SnackTone.error);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => _AuthScaffold(
-        footer: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text('New to TIFBOX? ', style: TText.body.muted),
-          TButton.text('Create an account', onPressed: () => context.push(RegisterScreen(returnResult: widget.returnResult))),
-        ]),
-        children: [
-          // On short phones both sign-in buttons matter more than the logo.
-          if (MediaQuery.sizeOf(context).height >= 720) ...const [TifboxLogo(size: 44), SizedBox(height: TSpace.xl)],
-          Text('Welcome back', style: TText.display),
-          const SizedBox(height: TSpace.sm),
-          Text('Sign in with your mobile number or email to manage your daily tiffins and active orders.', style: TText.bodyLg.muted),
-          const SizedBox(height: TSpace.xl),
-          Form(
-            key: _form,
-            child: Column(children: [
-              TTextField(
-                label: 'Mobile Number or Email',
-                hint: 'Enter mobile number or email',
-                icon: Icons.person_rounded,
-                controller: _id,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.telephoneNumber, AutofillHints.email],
-                validator: _idValidator,
-              ),
-              const SizedBox(height: TSpace.lg),
-              PasswordField(
-                controller: _pw,
-                validator: (v) => (v == null || v.length < 8) ? 'Password must be at least 8 characters' : null,
-              ),
-              Row(mainAxisAlignment: MainAxisAlignment.end, children: [TButton.text('Forgot password?', edge: TButtonEdge.end, onPressed: () => context.push(const ForgotPasswordScreen()))]),
-            ]),
-          ),
-          const SizedBox(height: TSpace.sm),
-          TButton('Login to TIFBOX', loading: _busy, onPressed: _login),
-          const SizedBox(height: TSpace.md),
-          TButton.secondary('Login with Mobile OTP', icon: Icons.sms_rounded, onPressed: () {
-            if (_idValidator(_id.text) != null) {
-              _form.currentState!.validate();
-              return;
-            }
-            context.push(OtpScreen(phone: _id.text, returnResult: widget.returnResult));
-          }),
-        ],
-      );
-}
-
-// ============================================================ 08 Registration
-
-class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({super.key, this.returnResult = false});
-  final bool returnResult;
-
-  @override
-  State<RegisterScreen> createState() => _RegisterScreenState();
-}
-
-class _RegisterScreenState extends State<RegisterScreen> {
-  final _form = GlobalKey<FormState>();
   final _phone = TextEditingController();
-  bool _agree = true;
+  bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -185,94 +137,104 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
+  Future<void> _send() async {
+    if (_busy) return;
+    if (!_form.currentState!.validate()) {
+      HapticFeedback.heavyImpact();
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await context.appRead.sendCode(_phone.text);
+      if (mounted) unawaited(context.push(OtpScreen(phone: mobileText(_phone.text))));
+    } catch (e) {
+      if (mounted) setState(() => _error = _message(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => _AuthScaffold(
-        title: 'Create Account',
-        heading: 'Join TIFBOX',
-        body: 'Get fresh, home-style meals from verified neighborhood kitchens delivered daily.',
-        footer: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text('Already have an account? ', style: TText.body.muted),
-          TButton.text('Sign in', onPressed: () => Navigator.pop(context)),
+  Widget build(BuildContext context) => _HeroAuth(
+        footer: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(padding: const EdgeInsets.symmetric(horizontal: TSpace.page), child: Text('By continuing you agree to our', style: TText.bodySm.muted, textAlign: TextAlign.center)),
+          Wrap(alignment: WrapAlignment.center, children: [
+            TButton.text('Terms of Service', onPressed: () => openSite(context, '/terms')),
+            TButton.text('Privacy Policy', onPressed: () => openSite(context, '/privacy')),
+          ]),
         ]),
         children: [
+          Text('Sign in or join', style: TText.display),
+          const SizedBox(height: TSpace.xxs),
+          Text('Enter your mobile number. We send you a 6-digit code by SMS.', style: TText.body.muted),
+          const SizedBox(height: TSpace.page),
           Form(
             key: _form,
-            child: Column(children: [
-              TTextField(label: 'Full Name', hint: 'Enter your full name', icon: Icons.badge_rounded, textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.name], validator: (v) => _required(v, 'Enter your name')),
-              const SizedBox(height: TSpace.lg),
-              TTextField(
-                label: 'Mobile Number',
-                hint: '10-digit mobile number',
-                prefixText: '+91',
-                icon: Icons.phone_android_rounded,
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-                autofillHints: const [AutofillHints.telephoneNumberNational],
-                validator: (v) => RegExp(r'^[6-9]\d{9}$').hasMatch(v ?? '') ? null : 'Enter a valid 10-digit mobile number',
-              ),
-              const SizedBox(height: TSpace.lg),
-              TTextField(label: 'Email Address', hint: 'you@example.com', icon: Icons.mail_rounded, keyboardType: TextInputType.emailAddress,
-                  autofillHints: const [AutofillHints.email],
-                  validator: (v) => (v == null || v.isEmpty || RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v)) ? null : 'Enter a valid email'),
-              const SizedBox(height: TSpace.lg),
-              PasswordField(hint: 'Minimum 8 characters', validator: (v) => (v == null || v.length < 8) ? 'Use at least 8 characters' : null),
-            ]),
+            child: TTextField(
+              label: 'Mobile number',
+              hint: '10-digit number',
+              prefixText: '+91',
+              icon: TIcons.mobile,
+              controller: _phone,
+              enabled: !_busy,
+              errorText: _error,
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.done,
+              inputFormatters: [MobileFormatter()],
+              autofillHints: const [AutofillHints.telephoneNumberNational],
+              validator: Check.mobile,
+              onChanged: (_) => _error == null ? null : setState(() => _error = null),
+              onSubmitted: (_) => _send(),
+            ),
           ),
           const SizedBox(height: TSpace.lg),
-          TCheckTile(value: _agree, onChanged: (v) => setState(() => _agree = v), child: Text.rich(TextSpan(style: TText.bodySm.muted, children: [
-                    const TextSpan(text: "By creating an account, you agree to TIFBOX's "),
-                    TextSpan(text: 'Terms of Service', style: TText.bodySm.brand),
-                    const TextSpan(text: ' and '),
-                    TextSpan(text: 'Privacy Policy', style: TText.bodySm.brand),
-                    const TextSpan(text: '.'),
-                  ]))),
-          const SizedBox(height: TSpace.lg),
-          TButton('Create Account & Verify OTP', onPressed: !_agree
-              ? null
-              : () {
-                  if (_form.currentState!.validate()) {
-                    context.push(OtpScreen(phone: '+91 ${_phone.text}', returnResult: widget.returnResult));
-                  } else {
-                    HapticFeedback.heavyImpact();
-                  }
-                }),
+          TButton('Send code', icon: TIcons.sms, loading: _busy, onPressed: _send),
+          if (!context.api.isLive) ...[
+            const SizedBox(height: TSpace.md),
+            Center(child: Text('Demo: any mobile number works. The code is $demoOtp.', style: TText.bodySm.muted, textAlign: TextAlign.center)),
+          ],
         ],
       );
 }
 
-// ============================================================ 09 OTP
+// ============================================================ 08 Code
 
 class OtpScreen extends StatefulWidget {
-  const OtpScreen({super.key, required this.phone, this.returnResult = false, this.forReset = false});
+  const OtpScreen({super.key, required this.phone});
   final String phone;
-  final bool returnResult;
-  final bool forReset;
 
   @override
   State<OtpScreen> createState() => _OtpScreenState();
 }
 
 class _OtpScreenState extends State<OtpScreen> {
-  int _seconds = 30;
+  late int _seconds = context.appRead.otp.waitFor(widget.phone);
   Timer? _timer;
   String _code = '';
   String? _error;
   bool _busy = false;
+  bool _resending = false;
+
+  /// A code works once, so a retry after a later failure skips it.
+  bool _verified = false;
 
   @override
   void initState() {
     super.initState();
-    _start();
+    _count();
   }
 
-  void _start() {
+  void _count() {
     _timer?.cancel();
-    setState(() => _seconds = 30);
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (_seconds <= 1) t.cancel();
-      if (mounted) setState(() => _seconds--);
+      if (!mounted) return;
+      final s = context.appRead.otp.waitFor(widget.phone);
+      if (s != _seconds) setState(() => _seconds = s);
+      if (s == 0) t.cancel();
     });
   }
 
@@ -283,43 +245,65 @@ class _OtpScreenState extends State<OtpScreen> {
   }
 
   Future<void> _verify() async {
-    if (_code.length < 6) {
-      setState(() => _error = 'Enter all 6 digits');
-      return;
+    if (_busy) return;
+    if (!_verified) {
+      if (Check.code(_code) case final bad?) {
+        setState(() => _error = bad);
+        return;
+      }
     }
     setState(() => _busy = true);
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (!mounted) return;
-    setState(() => _busy = false);
-    // Demo rule: 000000 is rejected so the error state can be seen.
-    if (_code == '000000') {
-      setState(() => _error = 'Incorrect code. 2 attempts left.');
-      return;
+    final app = context.appRead;
+    try {
+      if (!_verified) await app.verifyCode(widget.phone, _code);
+      _verified = true;
+      await app.signedIn();
+      if (mounted) unawaited(context.resetTo(app.needsName ? const NameScreen() : const JourneyScreen()));
+    } catch (e) {
+      if (mounted) setState(() => _error = _message(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (widget.forReset) {
-      context.replace(const ResetPasswordScreen());
-    } else {
-      _finishAuth(context, widget.returnResult);
+  }
+
+  Future<void> _resend() async {
+    if (_resending) return;
+    setState(() => _resending = true);
+    final app = context.appRead;
+    try {
+      await app.sendCode(widget.phone);
+      if (!mounted) return;
+      setState(() {
+        _error = null;
+        _seconds = app.otp.waitFor(widget.phone);
+      });
+      _count();
+      showTSnack(context, 'A new code was sent. Older codes no longer work.', tone: SnackTone.success);
+    } catch (e) {
+      if (mounted) setState(() => _error = _message(e));
+    } finally {
+      if (mounted) setState(() => _resending = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final mm = '00:${_seconds.clamp(0, 59).toString().padLeft(2, '0')}';
+    final mm = '${_seconds ~/ 60}:${(_seconds % 60).toString().padLeft(2, '0')}';
     return _AuthScaffold(
       title: 'Verification',
-      icon: Icons.sms_rounded,
-      heading: 'Enter 6-digit OTP',
-      footer: Padding(padding: const EdgeInsets.symmetric(horizontal: TSpace.page), child: TButton('Verify & Continue', loading: _busy, onPressed: _verify)),
+      icon: TIcons.sms,
+      heading: 'Enter the 6-digit code',
+      footer: Padding(padding: const EdgeInsets.symmetric(horizontal: TSpace.page), child: TButton('Verify and continue', loading: _busy, onPressed: _verify)),
       bodySpan: TextSpan(children: [
-        const TextSpan(text: 'We sent a verification code to '),
+        const TextSpan(text: 'We sent it by SMS to '),
         TextSpan(text: widget.phone.replaceAll(' ', '\u00A0'), style: TText.titleMd),
-        const TextSpan(text: '. '),
+        const TextSpan(text: '. It works for 10 minutes.'),
       ]),
       children: [
-        Align(alignment: Alignment.centerLeft, child: TButton.text('Change number', edge: TButtonEdge.start, onPressed: () => Navigator.pop(context))),
+        Align(alignment: Alignment.centerLeft, child: TButton.text('Change number', edge: TButtonEdge.start, onPressed: _busy ? null : () => Navigator.pop(context))),
         const SizedBox(height: TSpace.lg),
         OtpInput(
+          demoCode: context.api.isLive ? null : demoOtp,
           error: _error,
           onChanged: (v) => setState(() {
             _code = v;
@@ -334,17 +318,13 @@ class _OtpScreenState extends State<OtpScreen> {
         Center(
           child: Column(children: [
             Text("Didn't receive the code?", style: TText.body.muted),
-            AnimatedSwitcher(
-              duration: TMotion.stateChange,
-              child: _seconds > 0
-                  ? Padding(key: const ValueKey('t'), padding: const EdgeInsets.symmetric(vertical: TSpace.md), child: Text('Resend OTP ($mm)', style: TText.label.muted))
-                  : TButton.text('Resend OTP', key: const ValueKey('r'), icon: Icons.refresh_rounded, onPressed: () {
-                      _start();
-                      showTSnack(context, 'A new code was sent to ${widget.phone}', tone: SnackTone.success);
-                    }),
+            // Same height for the clock and the button: nothing jumps.
+            SizedBox(
+              height: 48,
+              child: Center(
+                child: _seconds > 0 ? Text('Send again in $mm', style: TText.label.muted) : TButton.text('Send again', icon: TIcons.refresh, loading: _resending, onPressed: _resend),
+              ),
             ),
-            const SizedBox(height: TSpace.sm),
-            Text('Tip: any 6 digits work in this demo; 000000 shows the error state.', style: TText.bodySm.muted, textAlign: TextAlign.center),
           ]),
         ),
       ],
@@ -352,118 +332,93 @@ class _OtpScreenState extends State<OtpScreen> {
   }
 }
 
-// ============================================================ 10 Forgot password
+// ============================================================ 09 Name
 
-class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key});
+/// Asked once, right after the first sign-in. Ordering needs it, so there is
+/// no way around it; the database refuses orders without a name too.
+class NameScreen extends StatefulWidget {
+  const NameScreen({super.key});
 
   @override
-  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+  State<NameScreen> createState() => _NameScreenState();
 }
 
-class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+class _NameScreenState extends State<NameScreen> {
   final _form = GlobalKey<FormState>();
-  final _id = TextEditingController();
+  final _name = TextEditingController();
   bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
-    _id.dispose();
+    _name.dispose();
     super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
+    if (!_form.currentState!.validate()) {
+      HapticFeedback.heavyImpact();
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await context.appRead.saveProfile(name: tidy(_name.text));
+      if (mounted) unawaited(context.resetTo(const JourneyScreen()));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = _message(e);
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) => _AuthScaffold(
-        title: 'Forgot Password',
-        icon: Icons.lock_reset_rounded,
-        heading: 'Find your account',
-        body: "Enter your registered mobile number or email address. We'll send a verification code to reset your password.",
+        title: 'Your name',
+        showBack: false,
+        icon: TIcons.user,
+        heading: 'What is your name?',
+        body: 'The kitchen and the delivery partner see it on your tiffin.',
         footer: Padding(
           padding: const EdgeInsets.symmetric(horizontal: TSpace.page),
-          child: TButton('Send Reset Code', loading: _busy, onPressed: () async {
-            if (!_form.currentState!.validate()) return;
-            setState(() => _busy = true);
-            await Future<void>.delayed(const Duration(milliseconds: 700));
-            if (!context.mounted) return;
-            setState(() => _busy = false);
-            context.push(OtpScreen(phone: _id.text, forReset: true));
-          }),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TButton('Save and continue', loading: _busy, onPressed: _save),
+            const SizedBox(height: TSpace.sm),
+            TButton.text('Use another number', onPressed: _busy
+                ? null
+                : () async {
+                    await context.appRead.logout();
+                    if (context.mounted) unawaited(context.resetTo(const LoginScreen()));
+                  }),
+          ]),
         ),
         children: [
           Form(
             key: _form,
-            child: TTextField(label: 'Mobile Number or Email', hint: 'Enter mobile number or email', icon: Icons.contact_mail_rounded, controller: _id, validator: _idValidator),
+            child: TTextField(
+              label: 'Full name',
+              hint: 'First and last name',
+              icon: TIcons.idCard,
+              controller: _name,
+              enabled: !_busy,
+              errorText: _error,
+              autofocus: true,
+              keyboardType: TextInputType.name,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.done,
+              inputFormatters: [LengthLimitingTextInputFormatter(60)],
+              autofillHints: const [AutofillHints.name],
+              validator: Check.name,
+              onChanged: (_) => _error == null ? null : setState(() => _error = null),
+              onSubmitted: (_) => _save(),
+            ),
           ),
         ],
       );
-}
-
-// ============================================================ 11 Reset password
-
-class ResetPasswordScreen extends StatefulWidget {
-  const ResetPasswordScreen({super.key});
-
-  @override
-  State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
-}
-
-class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
-  final _a = TextEditingController();
-  final _b = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _a.addListener(() => setState(() {}));
-    _b.addListener(() => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    _a.dispose();
-    _b.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final longEnough = _a.text.length >= 8;
-    final hasNum = RegExp(r'\d').hasMatch(_a.text);
-    final match = _a.text.isNotEmpty && _a.text == _b.text;
-    final ok = longEnough && match;
-    Widget rule(bool v, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: TSpace.sm),
-          child: Row(children: [
-            AnimatedSwitcher(
-              duration: TMotion.stateChange,
-              child: Icon(v ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, key: ValueKey(v), size: TIcon.md, color: v ? TColors.success : TColors.outline),
-            ),
-            const SizedBox(width: TSpace.sm),
-            Text(t, style: TText.bodySm.tint(v ? TColors.success : TColors.onSurfaceVariant)),
-          ]),
-        );
-    return _AuthScaffold(
-      title: 'Reset Password',
-      heading: 'Create new password',
-      body: 'Your new password must be at least 8 characters long and different from your previous password.',
-      footer: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: TSpace.page),
-        child: TButton('Update Password & Login', onPressed: ok
-            ? () {
-                showTSnack(context, 'Password updated', tone: SnackTone.success);
-                _finishAuth(context, false);
-              }
-            : null),
-      ),
-      children: [
-        PasswordField(label: 'New Password', hint: 'Enter new password', controller: _a),
-        const SizedBox(height: TSpace.lg),
-        PasswordField(label: 'Confirm Password', hint: 'Re-enter new password', controller: _b, icon: Icons.verified_user_rounded),
-        const SizedBox(height: TSpace.lg),
-        rule(longEnough, 'At least 8 characters'),
-        rule(hasNum, 'Contains a number (recommended)'),
-        rule(match, 'Passwords match'),
-      ],
-    );
-  }
 }

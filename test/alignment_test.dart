@@ -76,7 +76,7 @@ void main() {
           if (w.tooltip != 'Back') continue;
           final box = e.renderObject! as RenderBox;
           final x = box.localToGlobal(Offset.zero).dx;
-          edge('Back circle', x + (box.size.width - w.size) / 2);
+          edge('Back circle', x + (w.edge == TButtonEdge.start ? 0 : (box.size.width - w.size) / 2));
         }
         expect(back.length, lessThanOrEqualTo(1));
 

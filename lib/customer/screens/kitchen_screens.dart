@@ -2,13 +2,11 @@ import 'dart:async';
 
 import '../../core/ui.dart';
 import '../../data/app_state.dart';
-import '../../data/mock_data.dart' show kitchens;
 import '../../data/models.dart';
-import '../widgets/cart_bar.dart';
 import '../widgets/filter_bar.dart';
 import '../widgets/kitchen_cards.dart';
-import 'menu_screen.dart';
-import 'onboarding_screens.dart';
+import 'journey_screen.dart';
+import 'journey_steps.dart';
 
 // ============================================================ 13 Kitchen listing
 
@@ -24,39 +22,54 @@ class KitchenListingScreen extends StatefulWidget {
 
 class _KitchenListingScreenState extends State<KitchenListingScreen> {
   late KitchenFilter _f = widget.filter;
-  int _gen = 0;
 
+  /// Filters work on what is loaded, so the list changes at once.
   void _set(KitchenFilter f) {
-    setState(() {
-      _f = f;
-      _gen++;
-    });
+    setState(() => _f = f);
     if (!widget.favoritesOnly) context.appRead.update(() => context.appRead.kitchenFilter = f);
   }
 
+  Widget get _empty => widget.favoritesOnly
+      ? EmptyState(
+          icon: TIcons.heart,
+          title: 'No saved kitchens yet',
+          message: 'Tap the heart on any kitchen to keep it here so you can find it again.',
+          actionLabel: 'Browse kitchens',
+          onAction: () => context.replace(const KitchenListingScreen()),
+        )
+      : EmptyState(
+          icon: TIcons.searchOff,
+          title: 'No kitchens match these filters',
+          message: 'Try removing a filter or increasing your delivery radius.',
+          actionLabel: 'Reset filters',
+          onAction: () => _set(const KitchenFilter()),
+        );
+
   @override
-  Widget build(BuildContext context) {
-    final app = context.app;
+  Widget build(BuildContext context) => AppSelect(
+        select: (a) => (a.scenario, a.radiusKm, a.deliveryAddress, widget.favoritesOnly ? AppState.stamp(a.favorites) : 0),
+        builder: (context, app, _) => _page(context, app),
+      );
+
+  Widget _page(BuildContext context, AppState app) {
     return Scaffold(
       backgroundColor: TColors.canvas,
-      bottomNavigationBar: const CartBar(docked: true),
       appBar: TAppBar(
         background: TColors.canvas,
         title: widget.favoritesOnly ? 'Saved Kitchens' : (widget.title ?? 'Nearby Kitchens'),
-        subtitle: 'Verified kitchens within ${app.radiusKm.round()} km',
+        subtitle: 'Home kitchens within ${app.radiusKm.round()} km',
         actions: [
-          TIconButton(Icons.search_rounded, tooltip: 'Search', onPressed: () => context.push(const SearchScreen())),
+          TIconButton(TIcons.search, tooltip: 'Search', onPressed: () => context.push(const SearchScreen())),
         ],
       ),
       body: Column(children: [
         KitchenFilterBar(filter: _f, onChanged: _set),
         Expanded(
           child: AsyncView<List<Kitchen>>(
-            key: ValueKey('list-$_gen-${app.scenario}-${app.favorites.length}'),
-            load: () async {
-              final l = await context.api.nearbyKitchens(filter: _f);
-              return widget.favoritesOnly ? l.where((k) => app.favorites.contains(k.id)).toList() : l;
-            },
+            key: ValueKey('list-${app.scenario}-${app.radiusKm}-${app.deliveryAddress?.id}'),
+            load: app.loadKitchens,
+            cached: () => app.knownKitchens,
+            onRefresh: app.forget,
             skeleton: ListView.separated(
               physics: const NeverScrollableScrollPhysics(),
               padding: const EdgeInsets.all(TSpace.page),
@@ -65,51 +78,26 @@ class _KitchenListingScreenState extends State<KitchenListingScreen> {
               itemBuilder: (_, _) => const Shimmer(child: KitchenCardSkeleton()),
             ),
             isEmpty: (l) => l.isEmpty,
-            empty: widget.favoritesOnly
-                ? EmptyState(
-                    icon: Icons.favorite_border_rounded,
-                    title: 'No saved kitchens yet',
-                    message: 'Tap the heart on any kitchen to keep it here for quick reordering.',
-                    actionLabel: 'Browse kitchens',
-                    onAction: () => context.replace(const KitchenListingScreen()),
-                  )
-                : EmptyState(
-                    icon: Icons.search_off_rounded,
-                    title: 'No kitchens match these filters',
-                    message: 'Try removing a filter or increasing your delivery radius.',
-                    actionLabel: 'Reset filters',
-                    onAction: () => _set(const KitchenFilter()),
-                  ),
-            builder: (context, list, _) => ListView.separated(
-              padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.xs, TSpace.page, TSpace.xl),
-              physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: list.length + 1,
-              separatorBuilder: (_, i) => SizedBox(height: i == 0 ? TSpace.md : TSpace.xl),
-              itemBuilder: (_, i) => i == 0
-                  ? Text('${list.length} ${list.length == 1 ? 'kitchen' : 'kitchens'} · ${_f.sort}', style: TText.label.muted)
-                  : _StaggerIn(index: i, child: KitchenCard(list[i - 1])),
-            ),
+            empty: _empty,
+            builder: (context, all, _) {
+              final list = [for (final k in _f.apply(all)) if (!widget.favoritesOnly || app.favorites.contains(k.id)) k];
+              return ListView.separated(
+                padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.xs, TSpace.page, TSpace.xl),
+                physics: const AlwaysScrollableScrollPhysics(),
+                itemCount: list.isEmpty ? 1 : list.length + 1,
+                separatorBuilder: (_, i) => SizedBox(height: i == 0 ? TSpace.md : TSpace.lg),
+                itemBuilder: (_, i) => list.isEmpty
+                    ? _empty
+                    : i == 0
+                        ? Text('${list.length} ${list.length == 1 ? 'kitchen' : 'kitchens'} · ${_f.sort}', style: TText.label.muted)
+                        : KitchenCard(list[i - 1], key: ValueKey(list[i - 1].id)),
+              );
+            },
           ),
         ),
       ]),
     );
   }
-}
-
-/// List item entrance: fade + rise, staggered by index.
-class _StaggerIn extends StatelessWidget {
-  const _StaggerIn({required this.index, required this.child});
-  final int index;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: 1),
-        duration: TMotion.of(context, Duration(milliseconds: 280 + (index.clamp(0, 6)) * 70)),
-        curve: TMotion.enterCurve,
-        builder: (context, v, c) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 24 * (1 - v)), child: c)),
-        child: child,
-      );
 }
 
 // ============================================================ 14 Search
@@ -162,30 +150,23 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _section(String title, int count) => Padding(
-        padding: const EdgeInsets.only(top: TSpace.sm, bottom: TSpace.xs),
-        child: Row(children: [
-          Text(title, style: TText.sectionTitle),
-          const SizedBox(width: TSpace.sm),
-          TBadge('$count', tone: Tone.peach),
-        ]),
+        padding: const EdgeInsets.only(top: TSpace.sm),
+        child: SectionHeader.flush(title, trailing: TBadge('$count', tone: Tone.peach)),
       );
 
   Widget _idle(AppState app) => ListView(key: const ValueKey('idle'), padding: const EdgeInsets.all(TSpace.page), children: [
         if (app.recentSearches.isNotEmpty) ...[
-          Row(children: [
-            Expanded(child: Text('Recent searches', style: TText.sectionTitle)),
-            TButton.text('Clear all', edge: TButtonEdge.end, onPressed: () => app.update(app.recentSearches.clear)),
-          ]),
+          SectionHeader.flush('Recent searches', action: 'Clear all', onAction: () => app.update(app.recentSearches.clear)),
           for (final r in app.recentSearches)
             ListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
               minTileHeight: TSpace.minTouch,
-              leading: const Icon(Icons.history_rounded, size: TIcon.md, color: TColors.outline),
+              leading: const Icon(TIcons.history, size: TIcon.md, color: TColors.outline),
               title: Text(r, style: TText.body),
               onTap: () => _searchFor(r),
               trailing: TIconButton(
-                Icons.close_rounded,
+                TIcons.close,
                 tooltip: 'Remove $r from recent searches',
                 filled: false,
                 size: TIcon.md,
@@ -196,39 +177,31 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           const SizedBox(height: TSpace.lg),
         ],
-        Text('Browse by type', style: TText.sectionTitle),
-        const SizedBox(height: TSpace.md),
-        Wrap(spacing: TSpace.sm, runSpacing: TSpace.sm, children: [
-          for (final (icon, q) in const [
-            (Icons.work_rounded, 'Office'),
-            (Icons.school_rounded, 'Student'),
-            (Icons.eco_rounded, 'Healthy'),
-            (Icons.rice_bowl_rounded, 'Rice'),
-            (Icons.set_meal_rounded, 'South Indian'),
-            (Icons.local_dining_rounded, 'Punjabi'),
-          ])
-            TChip(q, selected: false, icon: icon, onTap: () => _searchFor(q)),
-        ]),
-        const SizedBox(height: TSpace.xl),
-        Text('Popular near you', style: TText.sectionTitle),
-        const SizedBox(height: TSpace.sm),
-        for (final (icon, label, q) in const [
-          (Icons.restaurant_menu_rounded, 'Office Thali · Lunch & Dinner', 'Office'),
-          (Icons.eco_rounded, 'Healthy Thali · Low oil', 'Healthy'),
-          (Icons.storefront_rounded, "Amma's Spice Kitchen (1.2 km)", 'Amma'),
-          (Icons.school_rounded, 'Student Thali under ₹110', 'Student'),
+        const SectionHeader.flush('Browse by type'),
+        for (final row in const [
+          [('Office', 'curries'), ('Student', 'papad_thali')],
+          [('Healthy', 'salad_bowl'), ('Rice', 'pulao')],
+          [('South Indian', 'dosa'), ('Punjabi', 'paneer')],
         ])
-          TListTile(title: label, icon: icon, inset: false, dense: true, trailing: const Icon(Icons.north_west_rounded, size: TIcon.sm, color: TColors.outline), onTap: () => _searchFor(q)),
+          Padding(
+            padding: const EdgeInsets.only(bottom: TSpace.md),
+            child: Row(children: [
+              for (final (i, (q, photo)) in row.indexed) ...[
+                if (i > 0) const SizedBox(width: TSpace.md),
+                Expanded(child: PhotoCard(image: ImageRef.asset(FoodImage.asset(photo)), title: q, titleStyle: TText.sectionTitle, height: 108, radius: TRadius.md, onTap: () => _searchFor(q))),
+              ],
+            ]),
+          ),
       ]);
 
   Widget _mealResult(Kitchen k, Meal m) => TCard(
         padding: const EdgeInsets.all(TSpace.md),
         onTap: () {
           _remember(_query);
-          orderFrom(context, k, meal: m);
+          startOrder(context, kitchen: k, meal: k.available ? m : null);
         },
         child: Row(children: [
-          FoodImage(m.image, width: 72, height: 72, radius: TRadius.md),
+          FoodImage(m.image, width: 84, height: 92, radius: TRadius.md),
           const SizedBox(width: TSpace.md),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -239,16 +212,11 @@ class _SearchScreenState extends State<SearchScreen> {
               ]),
               const SizedBox(height: TSpace.xxs),
               HighlightText(k.name, query: _query, style: TText.bodySm.muted),
-              Text('${k.distance}  ·  ${m.slots.length == MealSlot.values.length ? 'All meals' : m.slots.map((s) => s.label).join(' & ')}', style: TText.caption.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text('${k.distance}  ·  ${MealSlot.offered.where(m.slots.contains).map((s) => s.label).join(' & ')}', style: TText.caption.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: TSpace.xxs),
-              Text(rupees(m.price), style: TText.titleSm.brand),
+              if (m.price > 0) Text(rupees(m.price), style: TText.titleSm.strong.tint(TColors.success)),
             ]),
           ),
-          const SizedBox(width: TSpace.sm),
-          QuantityStepper(value: 0, compact: true, width: 68, onChanged: (_) {
-            _remember(_query);
-            orderFrom(context, k, meal: m);
-          }),
         ]),
       );
 
@@ -257,22 +225,20 @@ class _SearchScreenState extends State<SearchScreen> {
     final app = context.app;
     return Scaffold(
       backgroundColor: TColors.canvas,
-      bottomNavigationBar: const CartBar(docked: true),
       appBar: AppBar(
         backgroundColor: TColors.canvas,
-        toolbarHeight: 72,
+        toolbarHeight: 76,
         automaticallyImplyLeading: false,
-        titleSpacing: TSpace.lg,
+        titleSpacing: TSpace.page,
         title: Row(children: [
-          TIconButton(Icons.arrow_back_rounded, tooltip: 'Back', onPressed: () => Navigator.pop(context)),
-          const SizedBox(width: TSpace.sm),
+          TIconButton(TIcons.back, tooltip: 'Back', edge: TButtonEdge.start, onPressed: () => Navigator.pop(context)),
+          const SizedBox(width: TSpace.xs),
           Expanded(
             child: Hero(
               tag: 'tifbox-search',
               child: Material(type: MaterialType.transparency, child: TSearchField(controller: _q, autofocus: true, onChanged: _onChanged, onSubmitted: _searchFor)),
             ),
           ),
-          const SizedBox(width: TSpace.xs),
         ]),
       ),
       body: AnimatedSwitcher(
@@ -281,14 +247,16 @@ class _SearchScreenState extends State<SearchScreen> {
             ? _idle(app)
             : AsyncView<List<Object>>(
                 key: ValueKey('q-$_query-${app.scenario}'),
-                load: () => context.api.search(_query),
+                // Searches the kitchens already on the phone, so results are there at once.
+                load: () async => Api.searchIn(await app.loadKitchens(), _query),
+                cached: () => switch (app.knownKitchens) { final all? => Api.searchIn(all, _query), null => null },
                 refreshable: false,
                 errorCompact: true,
                 skeleton: const ListSkeleton(rows: 5, height: 96),
                 isEmpty: (r) => r.isEmpty,
                 empty: EmptyState(
                   compact: true,
-                  icon: Icons.search_off_rounded,
+                  icon: TIcons.searchOff,
                   title: 'No results for "$_query"',
                   message: 'Check the spelling, or try a thali type like "Student" or "Healthy".',
                   actionLabel: 'Browse all kitchens',
@@ -328,103 +296,24 @@ class _SearchScreenState extends State<SearchScreen> {
 
 // ============================================================ 15 Filter & sort (bottom sheet)
 
+/// Every single cuisine served nearby: "Punjabi, North Indian" counts as two.
+List<String> cuisinesOf(List<Kitchen> list) => {for (final k in list) ...k.cuisine.split(RegExp(r'\s*[,&/·|]\s*'))}.where((c) => c.isNotEmpty).toList()..sort();
+
 Future<KitchenFilter?> showFilterSheet(BuildContext context, KitchenFilter initial) {
-  final radius = context.appRead.radiusKm;
-  final near = kitchens.where((k) => k.distanceKm <= radius).toList();
-  return showTSheet<KitchenFilter>(context, title: 'Filter & sort', builder: (_) => FilterSheetBody(initial, countMatches: (f) => f.apply(near).length));
+  final near = context.api.nearbyNow;
+  return showTSheet<KitchenFilter>(
+    context,
+    title: 'Filter & sort',
+    builder: (_) => FilterSheetBody(initial, cuisines: cuisinesOf(near), countMatches: (f) => f.apply(near).length),
+  );
 }
 
 // ============================================================ 16 Change location
 
-class ChangeLocationScreen extends StatefulWidget {
+/// Same picker as the first journey step, on its own.
+class ChangeLocationScreen extends StatelessWidget {
   const ChangeLocationScreen({super.key});
 
   @override
-  State<ChangeLocationScreen> createState() => _ChangeLocationScreenState();
-}
-
-class _ChangeLocationScreenState extends State<ChangeLocationScreen> {
-  late double _radius = context.appRead.radiusKm;
-  late String? _selected = context.appRead.deliveryAddress?.id;
-
-  @override
-  Widget build(BuildContext context) {
-    final app = context.app;
-    return Scaffold(
-      appBar: const TAppBar(title: 'Delivery Location'),
-      body: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.xs, TSpace.page, TSpace.xl), children: [
-        SearchLauncher(hint: 'Search area, street, or landmark...', onTap: () => context.push(const SelectLocationScreen(returnOnConfirm: true))),
-        const SizedBox(height: TSpace.md),
-        TCard(
-          padding: EdgeInsets.zero,
-          child: TListTile(
-            icon: Icons.my_location_rounded,
-            title: 'Use Current Location',
-            subtitle: 'GPS · Indiranagar, Bengaluru',
-            onTap: () async {
-              final ok = await context.push<bool>(const SelectLocationScreen(fromGps: true, returnOnConfirm: true));
-              if (ok == true && context.mounted) Navigator.pop(context);
-            },
-          ),
-        ),
-        const SizedBox(height: TSpace.xl),
-        Row(children: [
-          Expanded(child: Text('Discovery Radius', style: TText.sectionTitle)),
-          TBadge('${_radius.round()} km', tone: Tone.peach),
-        ]),
-        const SizedBox(height: TSpace.sm),
-        Text('Kitchens further away may take longer to deliver.', style: TText.bodySm.muted),
-        const SizedBox(height: TSpace.md),
-        Wrap(spacing: TSpace.sm, children: [
-          for (final r in const [2.0, 5.0, 8.0, 10.0]) TChip('${r.round()} km', selected: _radius == r, onTap: () => setState(() => _radius = r)),
-        ]),
-        const SizedBox(height: TSpace.xl),
-        Text('Saved Addresses', style: TText.sectionTitle),
-        const SizedBox(height: TSpace.md),
-        for (final a in app.addresses)
-          Padding(
-            padding: const EdgeInsets.only(bottom: TSpace.md),
-            child: AddressOptionCard(address: a, selected: _selected == a.id, onTap: () => setState(() => _selected = a.id)),
-          ),
-        if (app.addresses.isEmpty) const EmptyState(compact: true, icon: Icons.location_off_rounded, title: 'No saved addresses', message: 'Search or use your current location to add one.'),
-      ]),
-      bottomNavigationBar: StickyBar(
-        child: TButton('Confirm Location', onPressed: () {
-          app.update(() {
-            app.radiusKm = _radius;
-            final a = app.addresses.where((x) => x.id == _selected);
-            if (a.isNotEmpty) app.deliveryAddress = a.first;
-          });
-          showTSnack(context, 'Showing kitchens within ${_radius.round()} km', tone: SnackTone.success);
-          Navigator.pop(context);
-        }),
-      ),
-    );
-  }
-}
-
-/// Radio-style address card (Change Location, Delivery Address).
-class AddressOptionCard extends StatelessWidget {
-  const AddressOptionCard({super.key, required this.address, required this.selected, required this.onTap, this.showPhone = false});
-  final Address address;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool showPhone;
-
-  @override
-  Widget build(BuildContext context) => TSelectCard(
-        selected: selected,
-        icon: address.icon,
-        alignTop: true,
-        onTap: onTap,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Flexible(child: Text(address.label, style: TText.titleMd, maxLines: 1, overflow: TextOverflow.ellipsis)),
-            if (address.isDefault) ...[const SizedBox(width: TSpace.sm), const TBadge.status('Default', tone: Tone.neutral)],
-          ]),
-          const SizedBox(height: TSpace.xxs),
-          Text(address.line, style: TText.bodySm.muted),
-          if (showPhone) ...[const SizedBox(height: TSpace.xs), Text('Phone: ${address.phone}', style: TText.bodySm.muted)],
-        ]),
-      );
+  Widget build(BuildContext context) => const Scaffold(appBar: TAppBar(title: 'Delivery Location'), body: LocationStep(standalone: true));
 }

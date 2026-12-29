@@ -39,7 +39,7 @@ abstract final class TTheme {
       onInverseSurface: Colors.white,
       inversePrimary: TColors.inversePrimary,
       shadow: TColors.onSurface,
-      scrim: TColors.espressoDeep,
+      scrim: TColors.espresso,
     );
 
     final textTheme = TextTheme(
@@ -85,7 +85,7 @@ abstract final class TTheme {
         foregroundColor: TColors.onSurface,
         elevation: 0,
         scrolledUnderElevation: 0,
-        centerTitle: false,
+        centerTitle: true,
         titleTextStyle: TText.headlineSm,
         systemOverlayStyle: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
       ),
@@ -102,14 +102,14 @@ abstract final class TTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: WidgetStateColor.resolveWith((s) => s.contains(WidgetState.disabled) ? TColors.surfaceContainer : TColors.surface),
-        contentPadding: const EdgeInsets.symmetric(horizontal: TSpace.lg, vertical: 15),
+        contentPadding: const EdgeInsets.symmetric(horizontal: TSpace.lg, vertical: 17),
         hintStyle: TText.body.muted,
         labelStyle: TText.label.muted,
         floatingLabelStyle: TText.label.brand,
         prefixIconColor: TColors.onSurfaceVariant,
         suffixIconColor: TColors.onSurfaceVariant,
-        border: border(TColors.outlineVariant),
-        enabledBorder: border(TColors.outlineVariant),
+        border: border(TColors.hairline),
+        enabledBorder: border(TColors.hairline),
         focusedBorder: border(TColors.primary, 1.6),
         disabledBorder: border(TColors.hairline),
         errorBorder: border(TColors.error),
@@ -185,7 +185,7 @@ abstract final class TTheme {
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((s) => !s.contains(WidgetState.selected) ? Colors.transparent : s.contains(WidgetState.disabled) ? TColors.onDisabled : TColors.primary),
         side: const BorderSide(color: TColors.outline, width: 2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
     );
   }
@@ -197,7 +197,7 @@ class TPageTransitions extends PageTransitionsBuilder {
   const TPageTransitions();
 
   @override
-  Duration get transitionDuration => TMotion.surfaceEnter + const Duration(milliseconds: 60);
+  Duration get transitionDuration => TMotion.surfaceEnter + const Duration(milliseconds: 80);
 
   @override
   Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation,
@@ -209,7 +209,7 @@ class TPageTransitions extends PageTransitionsBuilder {
     return FadeTransition(
       opacity: Tween(begin: 1.0, end: 0.92).animate(exit),
       child: SlideTransition(
-        position: Tween(begin: const Offset(0.06, 0), end: Offset.zero).animate(enter),
+        position: Tween(begin: const Offset(0.22, 0), end: Offset.zero).animate(enter),
         child: FadeTransition(opacity: enter, child: child),
       ),
     );

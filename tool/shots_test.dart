@@ -59,7 +59,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       Future<void> snap(String file) => tester.runAsync(() async {
             final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-            final img = await boundary.toImage(pixelRatio: 1);
+            final img = await boundary.toImage(pixelRatio: const bool.fromEnvironment('SHARP') ? 2 : 1);
             final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
             File('build/shots/$file.png').writeAsBytesSync(bytes!.buffer.asUint8List());
           });

@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../icons.dart';
 import '../tokens.dart';
-import 'feedback.dart';
+import 'buttons.dart';
 import 'pressable.dart';
 
 /// Labelled text field: label sits above the field (as on the website),
-/// 12px radius, terracotta focus ring, inline error text.
+/// soft corners, coral focus ring, inline error text.
 class TTextField extends StatelessWidget {
   const TTextField({
     super.key,
@@ -119,7 +120,7 @@ class TTextField extends StatelessWidget {
                       ],
                     ),
                   ),
-            suffixIcon: suffix ?? (success ? const Icon(Icons.check_circle_rounded, size: TIcon.md, color: TColors.success) : null),
+            suffixIcon: suffix ?? (success ? const Icon(TIcons.checkCircle, size: TIcon.md, color: TColors.success) : null),
           ),
         ),
       ],
@@ -128,7 +129,7 @@ class TTextField extends StatelessWidget {
 }
 
 class PasswordField extends StatefulWidget {
-  const PasswordField({super.key, this.label = 'Password', this.hint = 'Enter your password', this.controller, this.validator, this.icon = Icons.lock_rounded});
+  const PasswordField({super.key, this.label = 'Password', this.hint = 'Enter your password', this.controller, this.validator, this.icon = TIcons.lock});
   final String label;
   final String hint;
   final TextEditingController? controller;
@@ -153,7 +154,7 @@ class _PasswordFieldState extends State<PasswordField> {
     autofillHints: const [AutofillHints.password],
     suffix: IconButton(
       tooltip: _hidden ? 'Show password' : 'Hide password',
-      icon: Icon(_hidden ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: TIcon.md),
+      icon: Icon(_hidden ? TIcons.eye : TIcons.eyeOff, size: TIcon.md),
       onPressed: () => setState(() => _hidden = !_hidden),
     ),
   );
@@ -201,7 +202,6 @@ class _SearchLauncherState extends State<SearchLauncher> {
     final hint = widget.ideas.isEmpty ? widget.hint : 'Search for “${widget.ideas[_i]}”';
     return Pressable(
       onTap: widget.onTap,
-      scale: 0.985,
       semanticLabel: 'Search',
       child: ExcludeSemantics(
         child: HeroMode(
@@ -212,25 +212,21 @@ class _SearchLauncherState extends State<SearchLauncher> {
             child: Material(
               type: MaterialType.transparency,
               child: Container(
-                height: 50,
+                height: 54,
                 padding: const EdgeInsets.symmetric(horizontal: TSpace.lg),
-                decoration: BoxDecoration(color: TColors.surface, borderRadius: BorderRadius.circular(TRadius.md), border: Border.all(color: TColors.outlineVariant), boxShadow: TShadow.soft),
+                decoration: BoxDecoration(color: TColors.surface, borderRadius: BorderRadius.circular(TRadius.md), border: Border.all(color: TColors.hairline)),
                 child: Row(children: [
+                  const Icon(TIcons.search, size: TIcon.md, color: TColors.primary),
+                  const SizedBox(width: TSpace.md),
                   Expanded(
                     child: ClipRect(
                       child: AnimatedSwitcher(
                         duration: TMotion.of(context, TMotion.emphasis),
                         layoutBuilder: (c, p) => Stack(alignment: Alignment.centerLeft, children: [...p, ?c]),
-                        transitionBuilder: (c, a) => SlideTransition(
-                          position: Tween(begin: Offset(0, c.key == ValueKey(hint) ? 1 : -1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: TMotion.enterCurve)),
-                          child: FadeTransition(opacity: a, child: c),
-                        ),
                         child: Text(hint, key: ValueKey(hint), style: TText.body.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
                     ),
                   ),
-                  const SizedBox(width: TSpace.sm),
-                  const Icon(Icons.search_rounded, size: TIcon.lg, color: TColors.primary),
                 ]),
               ),
             ),
@@ -284,7 +280,7 @@ class HighlightText extends StatelessWidget {
 
 /// Live search input (Search screen, location search).
 class TSearchField extends StatelessWidget {
-  const TSearchField({super.key, this.controller, this.hint = 'Search kitchens or meals', this.onChanged, this.autofocus = false, this.onSubmitted});
+  const TSearchField({super.key, this.controller, this.hint = 'Kitchens or meals', this.onChanged, this.autofocus = false, this.onSubmitted});
   final TextEditingController? controller;
   final String hint;
   final ValueChanged<String>? onChanged;
@@ -293,7 +289,7 @@ class TSearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(color: TColors.surface, borderRadius: BorderRadius.circular(TRadius.md), boxShadow: TShadow.soft),
+    decoration: BoxDecoration(color: TColors.surface, borderRadius: BorderRadius.circular(TRadius.md)),
     child: TextField(
       controller: controller,
       autofocus: autofocus,
@@ -303,7 +299,7 @@ class TSearchField extends StatelessWidget {
       style: TText.bodyLg,
       decoration: InputDecoration(
         hintText: hint,
-        prefixIcon: const Icon(Icons.search_rounded, color: TColors.primary),
+        prefixIcon: const Icon(TIcons.search, color: TColors.primary),
         suffixIcon: controller == null
             ? null
             : ListenableBuilder(
@@ -312,7 +308,7 @@ class TSearchField extends StatelessWidget {
                     ? const SizedBox.shrink()
                     : IconButton(
                         tooltip: 'Clear',
-                        icon: const Icon(Icons.close_rounded, size: TIcon.md),
+                        icon: const Icon(TIcons.close, size: TIcon.md),
                         onPressed: () {
                           controller!.clear();
                           onChanged?.call('');
@@ -324,9 +320,12 @@ class TSearchField extends StatelessWidget {
   );
 }
 
-/// 6-box OTP input. Shakes and turns red when [error] is set.
+/// 6-box OTP input. Turns red with a buzz when [error] is set.
 class OtpInput extends StatefulWidget {
-  const OtpInput({super.key, required this.onCompleted, this.length = 6, this.error, this.onChanged});
+  const OtpInput({super.key, required this.onCompleted, this.length = 6, this.error, this.onChanged, this.demoCode});
+
+  /// Demo builds only: shows this code with a button that fills it in.
+  final String? demoCode;
   final ValueChanged<String> onCompleted;
   final ValueChanged<String>? onChanged;
   final int length;
@@ -339,13 +338,22 @@ class OtpInput extends StatefulWidget {
 class _OtpInputState extends State<OtpInput> {
   final _ctrl = TextEditingController();
   final _focus = FocusNode();
-  final _shake = ShakeController();
+
+  void _changed(String v) {
+    setState(() {});
+    widget.onChanged?.call(v);
+    if (v.length == widget.length) widget.onCompleted(v);
+  }
+
+  void _fill(String code) {
+    _ctrl.value = TextEditingValue(text: code, selection: TextSelection.collapsed(offset: code.length));
+    _changed(code);
+  }
 
   @override
   void didUpdateWidget(OtpInput old) {
     super.didUpdateWidget(old);
     if (widget.error != null && widget.error != old.error) {
-      _shake.shake();
       HapticFeedback.heavyImpact();
     }
   }
@@ -362,9 +370,7 @@ class _OtpInputState extends State<OtpInput> {
     final hasError = widget.error != null;
     return Column(
       children: [
-        Shake(
-          controller: _shake,
-          child: Stack(
+        Stack(
             children: [
               // Hidden real field keeps native paste + SMS autofill working.
               Opacity(
@@ -379,11 +385,7 @@ class _OtpInputState extends State<OtpInput> {
                     autofillHints: const [AutofillHints.oneTimeCode],
                     maxLength: widget.length,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    onChanged: (v) {
-                      setState(() {});
-                      widget.onChanged?.call(v);
-                      if (v.length == widget.length) widget.onCompleted(v);
-                    },
+                    onChanged: _changed,
                   ),
                 ),
               ),
@@ -399,11 +401,11 @@ class _OtpInputState extends State<OtpInput> {
                       final active = _focus.hasFocus && i == t.length.clamp(0, widget.length - 1);
                       return AnimatedContainer(
                         duration: TMotion.stateChange,
-                        width: 48,
-                        height: 56,
+                        width: 46,
+                        height: 58,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: filled ? TColors.surface : TColors.surfaceContainer,
+                          color: filled ? TColors.primaryTint : TColors.surface,
                           borderRadius: BorderRadius.circular(TRadius.md),
                           border: Border.all(
                             color: hasError
@@ -411,14 +413,13 @@ class _OtpInputState extends State<OtpInput> {
                                 : active
                                 ? TColors.primary
                                 : filled
-                                ? TColors.outlineVariant
-                                : Colors.transparent,
+                                ? TColors.primary
+                                : TColors.hairline,
                             width: active || hasError ? 1.6 : 1,
                           ),
                         ),
                         child: AnimatedSwitcher(
                           duration: TMotion.stateChange,
-                          transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                           child: Text(filled ? t[i] : '', key: ValueKey('$i${filled ? t[i] : ''}'), style: TText.headline),
                         ),
                       );
@@ -428,113 +429,30 @@ class _OtpInputState extends State<OtpInput> {
               ),
             ],
           ),
+        // Two lines are kept free for the message, so it never moves the page.
+        Container(
+          height: TSpace.sm + MediaQuery.textScalerOf(context).scale(36),
+          padding: const EdgeInsets.only(top: TSpace.sm),
+          alignment: Alignment.topCenter,
+          child: !hasError
+              ? null
+              : Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Icon(TIcons.alert, size: TIcon.sm, color: TColors.error),
+                  const SizedBox(width: TSpace.xs),
+                  Flexible(child: Semantics(liveRegion: true, child: Text(widget.error!, style: TText.bodySm.tint(TColors.error), maxLines: 2, overflow: TextOverflow.ellipsis))),
+                ]),
         ),
-        AnimatedSize(
-          duration: TMotion.surfaceEnter,
-          child: hasError
-              ? Padding(
-                  padding: const EdgeInsets.only(top: TSpace.sm),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.error_rounded, size: TIcon.sm, color: TColors.error),
-                      const SizedBox(width: TSpace.xs),
-                      Text(widget.error!, style: TText.bodySm.tint(TColors.error)),
-                    ],
-                  ),
-                )
-              : const SizedBox(width: double.infinity),
-        ),
+        if (widget.demoCode case final code?)
+          Container(
+            margin: const EdgeInsets.only(top: TSpace.lg),
+            padding: const EdgeInsets.fromLTRB(TSpace.lg, TSpace.xs, TSpace.sm, TSpace.xs),
+            decoration: BoxDecoration(gradient: TColors.tipGradient, borderRadius: BorderRadius.circular(TRadius.md)),
+            child: Row(children: [
+              Expanded(child: Text('Demo OTP: $code', style: TText.titleSm)),
+              TButton.text('Fill in', onPressed: () => _fill(code)),
+            ]),
+          ),
       ],
     );
   }
-}
-
-/// The one quantity control in the app. At zero it is an ADD button; the
-/// first tap turns the same box into − n +, in place, so the thumb never has
-/// to move. Terracotta on white with a hairline lift: readable on a photo
-/// and in a list.
-class QuantityStepper extends StatelessWidget {
-  const QuantityStepper({super.key, required this.value, required this.onChanged, this.addLabel = 'ADD', this.min = 0, this.max = 9, this.compact = false, this.lifted = false, this.width});
-  final int value;
-  final ValueChanged<int> onChanged;
-  final String addLabel;
-  final int min;
-  final int max;
-  final bool compact;
-
-  /// Overrides the box width where it only ever shows ADD (search results).
-  final double? width;
-
-  /// Adds a shadow, for use on top of a photo.
-  final bool lifted;
-
-  @override
-  Widget build(BuildContext context) {
-    final h = compact ? 36.0 : 40.0;
-    final w = width ?? (compact ? 92.0 : 112.0);
-    final adding = value <= 0 && min == 0;
-    return SizedBox(
-      width: w,
-      height: h,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: TColors.surface,
-          borderRadius: BorderRadius.circular(TRadius.sm),
-          border: Border.all(color: adding ? TColors.outlineVariant : TColors.primary, width: 1.2),
-          boxShadow: lifted ? TShadow.lifted : null,
-        ),
-        child: AnimatedSwitcher(
-          duration: TMotion.of(context, TMotion.surfaceEnter),
-          switchInCurve: TMotion.enterCurve,
-          transitionBuilder: (c, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: 0.85, end: 1.0).animate(a), child: c)),
-          child: adding
-              ? Pressable(
-                  key: const ValueKey('add'),
-                  onTap: () => onChanged(1),
-                  semanticLabel: 'Add to cart',
-                  child: ExcludeSemantics(
-                    child: SizedBox.expand(
-                      child: Center(child: FittedBox(child: Text(addLabel, style: TText.labelLg.strong.brand))),
-                    ),
-                  ),
-                )
-              : Row(key: const ValueKey('stepper'), children: [
-                  _StepBtn(icon: Icons.remove_rounded, label: 'Decrease', onTap: value > min ? () => onChanged(value - 1) : null),
-                  Expanded(
-                    child: AnimatedSwitcher(
-                      duration: TMotion.of(context, TMotion.stateChange),
-                      transitionBuilder: (c, a) => SlideTransition(
-                        position: Tween(begin: const Offset(0, .4), end: Offset.zero).animate(a),
-                        child: FadeTransition(opacity: a, child: c),
-                      ),
-                      child: FittedBox(key: ValueKey(value), child: Text('$value', textAlign: TextAlign.center, style: TText.labelLg.strong.tint(TColors.primary))),
-                    ),
-                  ),
-                  _StepBtn(icon: Icons.add_rounded, label: 'Increase', onTap: value < max ? () => onChanged(value + 1) : null),
-                ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _StepBtn extends StatelessWidget {
-  const _StepBtn({required this.icon, required this.onTap, required this.label});
-  final IconData icon;
-  final VoidCallback? onTap;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        enabled: onTap != null,
-        label: label,
-        child: Pressable(
-          onTap: onTap,
-          scale: .85,
-          focusRadius: TRadius.sm,
-          child: SizedBox(width: 34, height: double.infinity, child: Icon(icon, size: TIcon.md, color: onTap == null ? TColors.outlineVariant : TColors.primary)),
-        ),
-      );
 }

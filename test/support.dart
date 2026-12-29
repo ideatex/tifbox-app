@@ -14,9 +14,8 @@ Future<void> loadAppFonts() async {
     await l.load();
   }
 
-  await load(TText.rcbFamily, ['assets/fonts/RadioCanadaBig-SemiBold.ttf', 'assets/fonts/RadioCanadaBig-Bold.ttf']);
-  await load(TText.rhtFamily, ['assets/fonts/RedHatText-Regular.ttf', 'assets/fonts/RedHatText-Medium.ttf', 'assets/fonts/RedHatText-SemiBold.ttf', 'assets/fonts/RedHatText-Bold.ttf']);
-  await load(TText.monoFamily, ['assets/fonts/SourceCodePro-SemiBold.ttf']);
+  await load(TText.family, [for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) 'assets/fonts/Poppins-$w.ttf']);
+  await load('Lucide', ['assets/fonts/Lucide.ttf']);
   await load(TText.fallback.first, ['assets/fonts/NotoSans-Regular.ttf', 'assets/fonts/NotoSans-Bold.ttf']);
   final sdk = Platform.environment['FLUTTER_ROOT'] ?? '';
   final icons = File('$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');

@@ -1,137 +1,36 @@
-import 'dart:async';
+// Screens of the rider (delivery partner) app.
+import 'package:flutter/services.dart';
 
 import '../core/launch.dart';
 import '../core/ui.dart';
-import '../data/models.dart';
+import '../data/journey.dart';
+import '../data/models.dart' show MealSlot;
+import '../staff/staff_meal.dart';
+import '../staff/staff_ui.dart';
 import 'partner_state.dart';
 
-/// Entry widget of the Delivery Partner app: login gate → partner shell.
+/// Entry widget of the rider app: session check → sign-in → the five tabs.
 class PartnerRoot extends StatelessWidget {
   const PartnerRoot({super.key});
 
   @override
-  Widget build(BuildContext context) => context.partner.loggedIn ? const PartnerShell() : const PartnerLoginScreen();
-}
-
-String _now() {
-  final t = TimeOfDay.now();
-  final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
-  return '$h:${t.minute.toString().padLeft(2, '0')} ${t.period == DayPeriod.am ? 'AM' : 'PM'}';
-}
-
-Tone _tone(DeliveryStatus s) => switch (s) {
-      DeliveryStatus.assigned => Tone.info,
-      DeliveryStatus.accepted => Tone.warning,
-      DeliveryStatus.pickedUp => Tone.brand,
-      DeliveryStatus.delivered => Tone.success,
-    };
-
-// ============================================================ P1 Login
-
-class PartnerLoginScreen extends StatefulWidget {
-  const PartnerLoginScreen({super.key});
-
-  @override
-  State<PartnerLoginScreen> createState() => _PartnerLoginScreenState();
-}
-
-class _PartnerLoginScreenState extends State<PartnerLoginScreen> {
-  final _phone = TextEditingController(text: '9800011122');
-  bool _otpSent = false;
-  bool _busy = false;
-  String? _err;
-
-  @override
-  void dispose() {
-    _phone.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    if (!RegExp(r'^[6-9]\d{9}$').hasMatch(_phone.text)) {
-      setState(() => _err = 'Enter your registered 10-digit number');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _err = null;
-    });
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (mounted) {
-      setState(() {
-        _busy = false;
-        _otpSent = true;
-      });
-    }
-  }
-
-  void _verify(String code) {
-    if (code == '000000') {
-      setState(() => _err = 'Incorrect code');
-      return;
-    }
-    context.partnerRead.update(() => context.partnerRead.loggedIn = true);
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: TColors.surface,
-        body: Column(children: [
-          Container(
-            width: double.infinity,
-            decoration: const BoxDecoration(gradient: TColors.espressoGradient, borderRadius: BorderRadius.vertical(bottom: Radius.circular(TRadius.xl))),
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.lg, TSpace.page, TSpace.xl),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    const TifboxLogo(size: 36, light: true),
-                    const SizedBox(width: TSpace.sm),
-                    const TBadge('PARTNER', tone: Tone.brand),
-                    const Spacer(),
-                    if (Navigator.of(context).canPop()) TIconButton(Icons.close_rounded, edge: TButtonEdge.end, tooltip: 'Close', onPressed: () => Navigator.pop(context)),
-                  ]),
-                  const SizedBox(height: TSpace.xl),
-                  const Icon(Icons.two_wheeler_rounded, size: TIcon.xxl, color: TColors.inversePrimary),
-                  const SizedBox(height: TSpace.md),
-                  Text('Deliver happiness,\none tiffin at a time.', style: TText.display.tint(Colors.white)),
-                  const SizedBox(height: TSpace.sm),
-                  Text('Sign in with your registered mobile number to see today\'s deliveries.', style: TText.body.tint(TColors.darkOnSurfaceVariant)),
-                ]),
-              ),
-            ),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(TSpace.page),
-              child: AnimatedSwitcher(
-                duration: TMotion.surfaceEnter,
-                child: !_otpSent
-                    ? Column(key: const ValueKey('p'), crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        TTextField(label: 'Registered Mobile Number', prefixText: '+91', icon: Icons.phone_android_rounded, controller: _phone, keyboardType: TextInputType.phone),
-                        if (_err != null) Padding(padding: const EdgeInsets.only(top: TSpace.sm), child: Text(_err!, style: TText.bodySm.tint(TColors.error))),
-                        const SizedBox(height: TSpace.xl),
-                        TButton('Send OTP', loading: _busy, onPressed: _send),
-                        const SizedBox(height: TSpace.md),
-                        Center(child: TButton.text('New partner? Apply to deliver', onPressed: () => showTSnack(context, 'Our team will call you within 24 hours'))),
-                      ])
-                    : Column(key: const ValueKey('o'), crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Enter OTP sent to +91 ${_phone.text}', style: TText.titleMd),
-                        TButton.text('Change number', onPressed: () => setState(() => _otpSent = false)),
-                        const SizedBox(height: TSpace.md),
-                        OtpInput(error: _err, onCompleted: _verify, onChanged: (_) => setState(() => _err = null)),
-                        const SizedBox(height: TSpace.lg),
-                        Text('Demo: any 6 digits; 000000 shows the error.', style: TText.bodySm.muted),
-                      ]),
-              ),
-            ),
-          ),
-        ]),
+  Widget build(BuildContext context) => StaffGate(
+        state: context.partner,
+        home: const PartnerShell(),
+        login: StaffLogin(
+          state: context.partner,
+          badge: 'RIDER',
+          icon: TIcons.bike,
+          title: 'Your deliveries,\nready to go.',
+          message: "Sign in with the account TIFBOX gave you to see today's deliveries.",
+          joinText: 'Hi TIFBOX, I need help with my rider account.',
+        ),
       );
 }
 
-// ============================================================ Shell
+final _amount = [FilteringTextInputFormatter.allow(RegExp(r'^\d{0,6}(\.\d{0,2})?'))];
+
+// ============================================================ Tabs
 
 class PartnerShell extends StatefulWidget {
   const PartnerShell({super.key, this.initialTab = 0});
@@ -151,20 +50,31 @@ class _PartnerShellState extends State<PartnerShell> {
   @override
   Widget build(BuildContext context) {
     final p = context.partner;
+    if (p.newlyAssigned > 0) {
+      final n = p.newlyAssigned;
+      p.newlyAssigned = 0;
+      HapticFeedback.heavyImpact();
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? showTSnack(context, n == 1 ? 'You have a new delivery' : 'You have $n new deliveries', tone: SnackTone.success, action: 'View', onAction: () => select(1)) : null);
+    }
     return Scaffold(
-      body: IndexedStack(index: _i, children: const [PartnerDashboard(), TodayDeliveriesScreen(), AssignedOrdersScreen(), PartnerHistoryScreen(), PartnerProfileScreen()]),
-      bottomNavigationBar: TBottomNav(index: _i, onTap: (i) => setState(() => _i = i), items: [
-        const TNavItem(Icons.space_dashboard_outlined, Icons.space_dashboard_rounded, 'Dashboard'),
-        TNavItem(Icons.route_outlined, Icons.route_rounded, 'Today', badge: p.active.length),
-        TNavItem(Icons.assignment_outlined, Icons.assignment_rounded, 'Assigned', badge: p.assigned.length),
-        const TNavItem(Icons.history_rounded, Icons.history_rounded, 'History'),
-        const TNavItem(Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
+      body: IndexedStack(index: _i, children: const [PartnerDashboard(), DeliveriesScreen(), PartnerBoxesScreen(), PartnerHistoryScreen(), PartnerProfileScreen()]),
+      bottomNavigationBar: TBottomNav(index: _i, onTap: select, items: [
+        const TNavItem(TIcons.dashboard, TIcons.dashboard, 'Home'),
+        TNavItem(TIcons.route, TIcons.route, 'Deliveries', badge: p.active.length),
+        TNavItem(TIcons.recycle, TIcons.recycle, 'Boxes', badge: p.data.handovers.where((h) => h.waitsForRider).length),
+        const TNavItem(TIcons.history, TIcons.history, 'History'),
+        const TNavItem(TIcons.user, TIcons.user, 'Profile'),
       ]),
     );
   }
 }
 
-// ============================================================ P2 Dashboard
+void _open(BuildContext context, StaffMeal m, {bool replace = false}) {
+  final page = m.stage.index < MealStage.onTheWay.index ? PickupDetailsScreen(id: m.id) : DeliveryDetailsScreen(id: m.id);
+  replace ? context.replace<void>(page) : context.push<void>(page);
+}
+
+// ============================================================ P2 Home
 
 class PartnerDashboard extends StatelessWidget {
   const PartnerDashboard({super.key});
@@ -172,197 +82,252 @@ class PartnerDashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.partner;
-    final total = p.deliveries.length;
     final n = p.next;
+    final onWay = n?.stage == MealStage.onTheWay;
+    final all = p.todays.where((m) => m.stage != MealStage.cancelled).toList();
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
-        onRefresh: () => Future<void>.delayed(const Duration(milliseconds: 800)),
+        onRefresh: p.refresh,
         child: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.md, TSpace.page, TSpace.xl), children: [
           Row(children: [
-            Initials(p.name, size: 44),
+            Initials(p.data.name, size: 44),
             const SizedBox(width: TSpace.md),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Hi, ${p.name.split(' ').first}', style: TText.headline),
-                Row(children: [
-                  Text('${p.partnerId} · ', style: TText.bodySm.muted),
-                  RatingPill(p.rating, inline: true),
-                ]),
+                Text('Hi, ${p.data.name.split(' ').first}', style: TText.headline),
+                Text('${weekday(PartnerState.today)}, ${monthDay(PartnerState.today)}', style: TText.bodySm.muted),
               ]),
             ),
-            TIconButton(Icons.notifications_rounded, edge: TButtonEdge.end, tooltip: 'Alerts', dot: p.assigned.isNotEmpty, onPressed: () => PartnerShell.switchTab(context, 2)),
           ]),
           const SizedBox(height: TSpace.lg),
-          // Online toggle
-          Semantics(
-            toggled: p.online,
-            label: p.online ? 'You are online' : 'You are offline',
-            child: TCard(
-              color: p.online ? TColors.successContainer : TColors.surfaceHigh,
-              shadow: false,
-              onTap: () => p.update(() => p.online = !p.online),
-              child: Row(children: [
-                p.online ? const SizedBox(width: TIcon.lg, child: Center(child: PulseDot(color: TColors.success))) : const Icon(Icons.power_settings_new_rounded, color: TColors.outline),
-                const SizedBox(width: TSpace.md),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(p.online ? 'You are Online' : 'You are Offline', style: TText.titleMd.tint(p.online ? TColors.success : TColors.onSurface)),
-                    Text(p.online ? 'Receiving new tiffin assignments' : 'Go online to receive assignments', style: TText.bodySm.muted),
-                  ]),
-                ),
-                Switch(value: p.online, onChanged: (v) => p.update(() => p.online = v)),
-              ]),
-            ),
-          ),
+          StaleNotice(p),
+          const _DutyCard(),
           const SizedBox(height: TSpace.lg),
-          // Next task
           if (n != null)
-            EspressoCard(
-              onTap: () => context.push(n.status == DeliveryStatus.accepted ? PickupDetailsScreen(id: n.id) : DeliveryDetailsScreen(id: n.id)),
+            HeroCard(
+              onTap: () => _open(context, n),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Text('NEXT TASK · ${n.slot.label.toUpperCase()}', style: TText.overline.tint(TColors.inversePrimary)),
-                  const Spacer(),
-                  Text('#${n.orderId}', style: TText.mono.copyWith(color: TColors.inversePrimary)),
+                  Expanded(child: Text('NEXT · ${n.slot.label.toUpperCase()}', style: TText.overline.tint(TColors.inversePrimary))),
+                  Text(n.ref, style: TText.mono.copyWith(color: TColors.inversePrimary)),
                 ]),
                 const SizedBox(height: TSpace.sm),
-                Text(n.status == DeliveryStatus.accepted ? 'Pick up from ${n.kitchen}' : 'Deliver to ${n.customer}', style: TText.headline.tint(Colors.white)),
+                Text(onWay ? 'Deliver to ${n.customer}' : 'Pick up from ${n.kitchen}', style: TText.headline.tint(Colors.white)),
                 const SizedBox(height: TSpace.xxs),
-                Text(n.status == DeliveryStatus.accepted ? n.kitchenAddress : n.address, style: TText.bodySm.tint(TColors.inversePrimary)),
+                Text(onWay ? n.address : n.kitchenAddress, style: TText.bodySm.tint(TColors.inversePrimary)),
                 const SizedBox(height: TSpace.md),
-                Row(children: [
-                  Expanded(
-                    child: Wrap(spacing: TSpace.sm, runSpacing: TSpace.sm, children: [
-                      TBadge('${n.distanceKm} km', tone: Tone.brand, icon: Icons.near_me_rounded),
-                      TBadge(n.window, tone: Tone.espresso, icon: Icons.schedule_rounded),
-                    ]),
-                  ),
-                  if (n.cod > 0) ...[const SizedBox(width: TSpace.sm), Text('COD ${rupees(n.cod)}', style: TText.titleSm.tint(Colors.white))],
+                Wrap(spacing: TSpace.sm, runSpacing: TSpace.sm, children: [
+                  TBadge(n.window ?? n.slot.window, tone: Tone.espresso, icon: TIcons.clock),
+                  if (onWay) TBadge(dueText(n), tone: Tone.espresso, icon: TIcons.cash) else TBadge(n.stage.label, tone: Tone.espresso, icon: TIcons.packed),
                 ]),
               ]),
             )
           else
             TCard(
               child: Row(children: [
-                const IconWell(Icons.check_circle_rounded, color: TColors.success, background: TColors.successContainer),
+                const IconWell(TIcons.checkCircle, color: TColors.success, background: TColors.successContainer),
                 const SizedBox(width: TSpace.md),
-                Expanded(child: Text(p.assigned.isEmpty ? 'All caught up! New assignments appear here.' : '${p.assigned.length} new assignment(s) waiting', style: TText.titleSm)),
+                Expanded(child: Text(all.isEmpty ? 'No deliveries for today yet. New ones appear here.' : 'All done for now. New deliveries appear here.', style: TText.titleSm)),
               ]),
             ),
           const SizedBox(height: TSpace.lg),
-          // Stats grid
-          GridView(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            // Fixed height that follows the text size, not the phone width.
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: TSpace.md,
-              crossAxisSpacing: TSpace.md,
-              mainAxisExtent: 64 + MediaQuery.textScalerOf(context).scale(44),
-            ),
-            children: [
-              _StatTile(Icons.inventory_2_rounded, 'Deliveries', '${p.done.length}/$total', TColors.primary),
-              _StatTile(Icons.payments_rounded, 'COD collected', rupees(p.codCollected), TColors.success),
-              _StatTile(Icons.account_balance_wallet_rounded, "Today's earnings", rupees(p.earnings), TColors.tertiary),
-              _StatTile(Icons.recycling_rounded, 'Tiffins collected', '${p.tiffinsCollected}', TColors.warning),
-            ],
-          ),
-          const SizedBox(height: TSpace.lg),
-          const SectionHeader('Today by slot', padding: EdgeInsets.zero),
+          StatGrid([
+            StatTile(TIcons.package, 'Delivered today', '${p.done.length} of ${all.length}', TColors.primary, onTap: () => PartnerShell.switchTab(context, 1)),
+            StatTile(TIcons.bike, 'On the way', '${p.onTheWay.length}', TColors.tertiary, onTap: () => PartnerShell.switchTab(context, 1)),
+            StatTile(TIcons.cash, 'Cash in hand', rupees(p.cashInHand), TColors.success),
+            StatTile(TIcons.recycle, 'Boxes to take back', '${p.boxesOut.where((m) => m.date.isBefore(PartnerState.today)).length}', TColors.warning, onTap: () => PartnerShell.switchTab(context, 2)),
+          ]),
+          const SizedBox(height: TSpace.section),
+          const SectionHeader.flush('Today by meal'),
           for (final s in MealSlot.values)
-            Builder(builder: (context) {
-              final list = p.deliveries.where((d) => d.slot == s).toList();
-              final d = list.where((x) => x.status == DeliveryStatus.delivered).length;
-              return Padding(
+            if (all.where((m) => m.slot == s).toList() case final list when list.isNotEmpty)
+              Padding(
                 padding: const EdgeInsets.only(bottom: TSpace.sm),
                 child: TCard(
-                  padding: const EdgeInsets.all(TSpace.lg),
                   child: Row(children: [
                     IconWell(s.icon),
                     const SizedBox(width: TSpace.md),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [Text(s.label, style: TText.titleSm), const Spacer(), Text('$d/${list.length} done', style: TText.label.muted)]),
+                        Row(children: [Expanded(child: Text(s.label, style: TText.titleSm)), Text('${list.where((m) => m.stage.isDone).length} of ${list.length} done', style: TText.label.muted)]),
                         const SizedBox(height: TSpace.sm),
-                        if (list.isEmpty) Text('No deliveries', style: TText.bodySm.muted) else SegmentProgress(done: d, total: list.length),
+                        SegmentProgress(done: list.where((m) => m.stage.isDone).length, total: list.length),
                       ]),
                     ),
                   ]),
                 ),
-              );
-            }),
-          if (p.codPending > 0) ...[
-            const SizedBox(height: TSpace.md),
-            TNotice('${rupees(p.codPending)} COD still to collect on active deliveries.', tone: Tone.warning),
-          ],
+              ),
+          if (p.tomorrow.isNotEmpty) TNotice('${p.tomorrow.length} ${p.tomorrow.length == 1 ? 'delivery' : 'deliveries'} planned for tomorrow.', icon: TIcons.calendar),
         ]),
       ),
     );
   }
 }
 
-class _StatTile extends StatelessWidget {
-  const _StatTile(this.icon, this.label, this.value, this.color);
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
+class _DutyCard extends StatelessWidget {
+  const _DutyCard();
 
   @override
-  Widget build(BuildContext context) => TCard(
-        padding: const EdgeInsets.all(TSpace.lg),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Icon(icon, color: color),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(value, style: TText.headline),
-            Text(label, style: TText.bodySm.muted),
-          ]),
+  Widget build(BuildContext context) {
+    final p = context.partner;
+    final on = p.onDuty;
+    void tap() => showTSheet<void>(context,
+        title: on ? 'End your duty' : 'Start your duty', subtitle: on ? 'Hand in your cash first' : 'TIFBOX and the kitchens see that you are working', scrollable: true, builder: (_) => on ? const _EndDuty() : const _StartDuty());
+    return Semantics(
+      toggled: on,
+      label: on ? 'You are on duty' : 'You are off duty',
+      child: TCard(
+        onTap: tap,
+        child: Row(children: [
+          IconWell(TIcons.power, color: on ? TColors.success : TColors.outline, background: on ? TColors.successContainer : TColors.surfaceContainer),
+          const SizedBox(width: TSpace.md),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(on ? 'On duty' : 'Off duty', style: TText.titleMd.tint(on ? TColors.success : TColors.onSurface)),
+              Text(on ? (p.duty == null ? 'Set by TIFBOX' : 'Since ${clock(p.duty!.start)}') : 'Start duty when you are ready to deliver', style: TText.bodySm.muted),
+            ]),
+          ),
+          Switch(value: on, onChanged: (_) => tap()),
         ]),
-      );
+      ),
+    );
+  }
+}
+
+class _StartDuty extends StatefulWidget {
+  const _StartDuty();
+
+  @override
+  State<_StartDuty> createState() => _StartDutyState();
+}
+
+class _StartDutyState extends State<_StartDuty> {
+  final _km = TextEditingController();
+
+  @override
+  void dispose() {
+    _km.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        TTextField(label: 'Odometer reading in km (optional)', hint: 'For example 12040', icon: TIcons.route, controller: _km, keyboardType: const TextInputType.numberWithOptions(decimal: true), inputFormatters: _amount),
+        const SizedBox(height: TSpace.xl),
+        BusyButton('Start duty', onPressed: () async {
+          final p = context.partnerRead;
+          if (await tryAct(context, () => p.act(() => p.api.startDuty(km: num.tryParse(_km.text)))) && context.mounted) Navigator.pop(context);
+        }),
+      ]);
+}
+
+class _EndDuty extends StatefulWidget {
+  const _EndDuty();
+
+  @override
+  State<_EndDuty> createState() => _EndDutyState();
+}
+
+class _EndDutyState extends State<_EndDuty> {
+  final _km = TextEditingController();
+  final _cash = TextEditingController();
+  final _why = TextEditingController();
+  String? _err;
+
+  @override
+  void dispose() {
+    for (final c in [_km, _cash, _why]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.partner;
+    final expected = p.cashInHand;
+    final cash = num.tryParse(_cash.text);
+    final off = cash != null && cash != expected;
+    final from = p.duty?.startKm;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (p.onTheWay.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: TSpace.lg), child: TNotice('You still have ${p.onTheWay.length} on the way.', icon: TIcons.alert, tone: Tone.warning)),
+      TCard(color: TColors.surfaceLow, shadow: false, child: BillRow('Cash you collected', rupees(expected), bold: true)),
+      if (p.duty != null) ...[
+        const SizedBox(height: TSpace.lg),
+        TTextField(label: 'Cash handed in', hint: 'Enter amount', icon: TIcons.rupee, controller: _cash, keyboardType: const TextInputType.numberWithOptions(decimal: true), inputFormatters: _amount, onChanged: (_) => setState(() => _err = null)),
+        if (off) ...[
+          const SizedBox(height: TSpace.lg),
+          TTextField(label: 'Why is the amount different?', hint: 'For example: change is short by ₹10', icon: TIcons.note, controller: _why, onChanged: (_) => setState(() => _err = null)),
+        ],
+        const SizedBox(height: TSpace.lg),
+        TTextField(
+          label: 'Odometer reading in km (optional)',
+          helper: from == null ? null : 'You started at $from km',
+          icon: TIcons.route,
+          controller: _km,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: _amount,
+          onChanged: (_) => setState(() => _err = null),
+        ),
+      ],
+      if (_err != null) Padding(padding: const EdgeInsets.only(top: TSpace.md), child: Text(_err!, style: TText.bodySm.tint(TColors.error))),
+      const SizedBox(height: TSpace.xl),
+      BusyButton('End duty', onPressed: () async {
+        final km = num.tryParse(_km.text);
+        final err = p.duty == null
+            ? null
+            : cash == null
+                ? 'Enter the cash you handed in. Enter 0 if there was none.'
+                : off && _why.text.trim().isEmpty
+                    ? 'Please say why the amount is different.'
+                    : km != null && from != null && km < from
+                        ? 'The odometer cannot be lower than at the start.'
+                        : null;
+        if (err != null) return setState(() => _err = err);
+        if (await tryAct(context, () => p.act(() => p.api.endDuty(km: km, expected: expected, handedIn: cash ?? 0, reason: off ? _why.text.trim() : null))) && context.mounted) Navigator.pop(context);
+      }),
+    ]);
+  }
 }
 
 // ============================================================ Delivery card
 
 class DeliveryCard extends StatelessWidget {
-  const DeliveryCard(this.d, {super.key, this.actions});
-  final Delivery d;
-  final Widget? actions;
+  const DeliveryCard(this.m, {super.key});
+  final StaffMeal m;
 
   @override
-  Widget build(BuildContext context) => TCard(
-        onTap: () => context.push(switch (d.status) {
-          DeliveryStatus.accepted || DeliveryStatus.assigned => PickupDetailsScreen(id: d.id),
-          _ => DeliveryDetailsScreen(id: d.id),
-        }),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(d.slot.icon, size: TIcon.sm, color: TColors.primary),
-            const SizedBox(width: TSpace.xs),
-            Expanded(child: Text('${d.slot.label} · ${d.window}', style: TText.label, overflow: TextOverflow.ellipsis)),
-            const SizedBox(width: TSpace.sm),
-            TBadge.status(d.status.label, tone: _tone(d.status)),
-          ]),
-          const SizedBox(height: TSpace.md),
-          _Leg(icon: Icons.storefront_rounded, title: d.kitchen, sub: d.kitchenAddress, done: d.status.index >= DeliveryStatus.pickedUp.index),
-          Padding(padding: const EdgeInsets.only(left: 17), child: Container(width: 2, height: 14, color: TColors.outlineVariant)),
-          _Leg(icon: Icons.home_rounded, title: d.customer, sub: d.address, done: d.status == DeliveryStatus.delivered),
-          const SizedBox(height: TSpace.md),
-          Row(children: [
-            Expanded(
-              child: Wrap(spacing: TSpace.sm, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                Text('#${d.orderId}', style: TText.mono),
-                Text('· ${d.distanceKm} km', style: TText.bodySm.muted),
-                if (d.collectTiffin) const TBadge('Collect tiffin', tone: Tone.warning, icon: Icons.recycling_rounded, dense: true),
-              ]),
-            ),
-            const SizedBox(width: TSpace.sm),
-            Text(d.cod > 0 ? 'COD ${rupees(d.cod)}' : 'Prepaid', style: TText.titleSm.tint(d.cod > 0 ? TColors.onSurface : TColors.success)),
-          ]),
-          if (actions != null) ...[const SizedBox(height: TSpace.md), actions!],
+  Widget build(BuildContext context) {
+    final boxes = m.stage.isOpen ? context.partner.boxesToCollect(m).length : 0;
+    return TCard(
+      onTap: () => _open(context, m),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(m.slot.icon, size: TIcon.sm, color: TColors.primary),
+          const SizedBox(width: TSpace.xs),
+          Expanded(child: Text(m.when, style: TText.label, overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: TSpace.sm),
+          TBadge.status(m.stage.label, tone: m.stage.tone),
         ]),
-      );
+        const SizedBox(height: TSpace.md),
+        _Leg(icon: TIcons.store, title: m.kitchen, sub: m.kitchenAddress, done: m.stage.index >= MealStage.onTheWay.index && m.stage != MealStage.cancelled),
+        Padding(padding: const EdgeInsets.only(left: 17), child: Container(width: 2, height: 14, color: TColors.outlineVariant)),
+        _Leg(icon: TIcons.home, title: m.customer, sub: m.address, done: m.stage.isDone),
+        const SizedBox(height: TSpace.md),
+        Row(children: [
+          Expanded(
+            child: Wrap(spacing: TSpace.sm, runSpacing: TSpace.xs, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text(m.ref, style: TText.mono),
+              if (m.km case final km?) Text('${km.toStringAsFixed(1)} km from kitchen', style: TText.bodySm.muted),
+              if (boxes > 0) TBadge(boxes == 1 ? 'Take back 1 box' : 'Take back $boxes boxes', tone: Tone.warning, icon: TIcons.recycle, dense: true),
+            ]),
+          ),
+          if (m.stage.isOpen) ...[const SizedBox(width: TSpace.sm), Text(dueText(m), style: TText.titleSm.tint(m.due > 0 ? TColors.onSurface : TColors.success))],
+        ]),
+      ]),
+    );
+  }
 }
 
 class _Leg extends StatelessWidget {
@@ -374,161 +339,67 @@ class _Leg extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(children: [
-        IconWell(done ? Icons.check_rounded : icon, size: 36, color: done ? Colors.white : TColors.primary, background: done ? TColors.success : TColors.surfaceContainer),
+        IconWell(done ? TIcons.check : icon, size: 36, color: done ? Colors.white : TColors.primary, background: done ? TColors.success : TColors.secondaryContainer),
         const SizedBox(width: TSpace.md),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, style: TText.titleSm),
-            Text(sub, style: TText.bodySm.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
+            if (sub.isNotEmpty) Text(sub, style: TText.bodySm.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
           ]),
         ),
       ]);
 }
 
-// ============================================================ P3 Today's deliveries
+// ============================================================ P3 Deliveries
 
-class TodayDeliveriesScreen extends StatefulWidget {
-  const TodayDeliveriesScreen({super.key});
+class DeliveriesScreen extends StatefulWidget {
+  const DeliveriesScreen({super.key});
 
   @override
-  State<TodayDeliveriesScreen> createState() => _TodayDeliveriesScreenState();
+  State<DeliveriesScreen> createState() => _DeliveriesScreenState();
 }
 
-class _TodayDeliveriesScreenState extends State<TodayDeliveriesScreen> {
-  String _f = 'Active';
+class _DeliveriesScreenState extends State<DeliveriesScreen> {
+  int _f = 0;
 
   @override
   Widget build(BuildContext context) {
     final p = context.partner;
-    final list = switch (_f) {
-      'Active' => p.active,
-      'To Pickup' => p.deliveries.where((d) => d.status == DeliveryStatus.accepted).toList(),
-      'On the way' => p.deliveries.where((d) => d.status == DeliveryStatus.pickedUp).toList(),
-      _ => p.done,
-    };
+    final groups = [('All open', p.active), ('To pick up', p.toPickUp), ('On the way', p.onTheWay), ('Delivered', p.done), ('Not delivered', p.failed), ('Tomorrow', p.tomorrow)];
+    final list = groups[_f].$2;
     return Scaffold(
-      appBar: TAppBar(title: "Today's Deliveries", subtitle: '${p.active.length} active · ${p.done.length} done', large: true, showBack: false),
+      appBar: TAppBar(title: 'Deliveries', subtitle: '${p.active.length} open · ${p.done.length} delivered today', large: true, showBack: false),
       body: Column(children: [
-        SizedBox(
-          height: 52,
-          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.xs, TSpace.page, TSpace.md), children: [
-            for (final f in const ['Active', 'To Pickup', 'On the way', 'Delivered']) ...[TChip(f, selected: _f == f, onTap: () => setState(() => _f = f)), const SizedBox(width: TSpace.sm)],
-          ]),
-        ),
+        ChipRail(labels: [for (final (l, x) in groups) x.isEmpty ? l : '$l (${x.length})'], index: _f, onChanged: (i) => setState(() => _f = i)),
         Expanded(
-          child: list.isEmpty
-              ? EmptyState(
-                  icon: _f == 'Delivered' ? Icons.inventory_2_rounded : Icons.route_rounded,
-                  title: _f == 'Delivered' ? 'No deliveries completed yet' : 'Nothing here right now',
-                  message: _f == 'Delivered' ? 'Completed drops show up here with COD totals.' : 'Accept new orders from the Assigned tab.',
-                  actionLabel: _f == 'Delivered' ? null : 'View assigned',
-                  onAction: () => PartnerShell.switchTab(context, 2),
-                )
-              : RefreshIndicator(
-                  onRefresh: () => Future<void>.delayed(const Duration(milliseconds: 800)),
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl),
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: TSpace.md),
-                    itemBuilder: (_, i) => DeliveryCard(list[i]),
-                  ),
-                ),
+          child: RefreshIndicator(
+            onRefresh: p.refresh,
+            child: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl), children: [
+              StaleNotice(p),
+              if (list.isEmpty) const EmptyState(compact: true, icon: TIcons.route, title: 'Nothing here right now', message: 'Kitchens and TIFBOX assign deliveries to you. They appear here by themselves.'),
+              for (final m in list) Padding(padding: const EdgeInsets.only(bottom: TSpace.md), child: DeliveryCard(m)),
+            ]),
+          ),
         ),
       ]),
     );
   }
 }
 
-// ============================================================ P4 Assigned orders
-
-class AssignedOrdersScreen extends StatelessWidget {
-  const AssignedOrdersScreen({super.key});
+/// Shown when a meal was given to another rider while its page was open.
+class _Gone extends StatelessWidget {
+  const _Gone();
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.partner;
-    final list = p.assigned;
-    return Scaffold(
-      appBar: TAppBar(title: 'Assigned Orders', subtitle: 'Accept within 60 seconds', large: true, showBack: false),
-      body: !p.online
-          ? EmptyState(icon: Icons.power_settings_new_rounded, title: "You're offline", message: 'Go online to start receiving tiffin assignments near you.', actionLabel: 'Go online', onAction: () => p.update(() => p.online = true))
-          : list.isEmpty
-              ? const EmptyState(icon: Icons.assignment_turned_in_rounded, title: 'No new assignments', message: "We'll buzz you when a kitchen near you has a tiffin ready.")
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl),
-                  itemCount: list.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: TSpace.md),
-                  itemBuilder: (_, i) => _AssignmentCard(list[i]),
-                ),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+        appBar: const TAppBar(title: 'Delivery'),
+        body: EmptyState(icon: TIcons.route, title: 'No longer yours', message: 'This delivery was given to someone else.', actionLabel: 'Back', onAction: () => Navigator.pop(context)),
+      );
 }
 
-class _AssignmentCard extends StatefulWidget {
-  const _AssignmentCard(this.d);
-  final Delivery d;
+const _steps = ['Pick up', 'Deliver', 'Done'];
 
-  @override
-  State<_AssignmentCard> createState() => _AssignmentCardState();
-}
-
-class _AssignmentCardState extends State<_AssignmentCard> {
-  int _left = 60;
-  Timer? _t;
-
-  @override
-  void initState() {
-    super.initState();
-    _t = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      if (_left <= 1) _t?.cancel();
-      setState(() => _left = (_left - 1).clamp(0, 60));
-    });
-  }
-
-  @override
-  void dispose() {
-    _t?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final d = widget.d;
-    final p = context.partnerRead;
-    return DeliveryCard(
-      d,
-      actions: Column(children: [
-        Row(children: [
-          TProgressRing(_left / 60, size: 28, stroke: 3, color: _left < 15 ? TColors.error : TColors.primary),
-          const SizedBox(width: TSpace.sm),
-          Text(_left > 0 ? '${_left}s to accept · earn ${rupees(d.earning)}' : 'Expired: reassigning', style: TText.label.tint(_left < 15 ? TColors.error : TColors.onSurfaceVariant)),
-        ]),
-        const SizedBox(height: TSpace.md),
-        Row(children: [
-          Expanded(
-            child: TButton('Reject', variant: TButtonVariant.danger, size: TButtonSize.md, onPressed: () async {
-              final ok = await showTConfirm(context, title: 'Reject this order?', message: 'Frequent rejections lower your priority for new orders.', confirm: 'Reject', destructive: true, icon: Icons.block_rounded);
-              if (ok) p.reject(d.id);
-            }),
-          ),
-          const SizedBox(width: TSpace.sm),
-          Expanded(
-            flex: 2,
-            child: TButton('Accept Order', size: TButtonSize.md, icon: Icons.check_rounded, onPressed: _left == 0
-                ? null
-                : () {
-                    p.setStatus(d.id, DeliveryStatus.accepted);
-                    showTSnack(context, 'Accepted. Head to ${d.kitchen}', tone: SnackTone.success, action: 'Navigate', onAction: () => openMaps(context, d.kitchenAddress));
-                  }),
-          ),
-        ]),
-      ]),
-    );
-  }
-}
-
-// ============================================================ P5 Pickup details
+// ============================================================ P5 Pick up
 
 class PickupDetailsScreen extends StatefulWidget {
   const PickupDetailsScreen({super.key, required this.id});
@@ -539,91 +410,92 @@ class PickupDetailsScreen extends StatefulWidget {
 }
 
 class _PickupDetailsScreenState extends State<PickupDetailsScreen> {
-  final _checked = <int>{};
-  bool _sealed = false;
+  bool _food = false;
+  bool _label = false;
+  bool _busy = false;
+
+  Future<void> _pick(StaffMeal m) async {
+    setState(() => _busy = true);
+    final p = context.partnerRead;
+    final ok = await tryAct(context, () => p.act(() => p.api.pickUp(m)));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok || p.byId(m.id)?.stage == MealStage.onTheWay) await context.replace<void>(DeliveryDetailsScreen(id: m.id));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final p = context.partner;
-    final d = p.byId(widget.id);
-    final allChecked = _checked.length == d.items.length && _sealed;
+    final m = context.partner.byId(widget.id);
+    if (m == null) return const _Gone();
+    final today = m.date == PartnerState.today;
+    final open = m.stage.index < MealStage.onTheWay.index;
     return Scaffold(
-      appBar: TAppBar(title: 'Pickup Details', subtitle: '#${d.orderId} · ${d.slot.label}'),
+      appBar: TAppBar(title: 'Pick up', subtitle: '${m.ref} · ${m.slot.label}'),
       body: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl), children: [
-        const StepProgress(step: 1, total: 3, labels: ['Pickup', 'Deliver', 'Collect']),
+        const StepProgress(step: 1, total: 3, labels: _steps),
         const SizedBox(height: TSpace.lg),
         TCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              const IconWell(Icons.storefront_rounded),
+              const IconWell(TIcons.store),
               const SizedBox(width: TSpace.md),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(d.kitchen, style: TText.headlineSm),
-                  Text(d.kitchenAddress, style: TText.bodySm.muted),
+                  Text(m.kitchen, style: TText.headlineSm),
+                  if (m.kitchenAddress.isNotEmpty) Text(m.kitchenAddress, style: TText.bodySm.muted),
                 ]),
               ),
             ]),
             const SizedBox(height: TSpace.lg),
             Row(children: [
-              Expanded(child: TButton.secondary('Call Kitchen', icon: Icons.call_rounded, size: TButtonSize.md, onPressed: () => callNumber(context, '+919876543210'))),
+              Expanded(child: TButton.secondary('Call kitchen', icon: TIcons.phone, size: TButtonSize.md, onPressed: m.kitchenPhone == null ? null : () => callNumber(context, m.kitchenPhone!))),
               const SizedBox(width: TSpace.sm),
-              Expanded(child: TButton('Navigate', icon: Icons.navigation_rounded, size: TButtonSize.md, onPressed: () => openMaps(context, '${d.kitchen} ${d.kitchenAddress} Bengaluru'))),
+              Expanded(child: TButton('Navigate', icon: TIcons.navigation, size: TButtonSize.md, onPressed: () => openMaps(context, m.kitchenMapQuery))),
             ]),
           ]),
         ),
+        if (open && today && m.stage != MealStage.packed) ...[
+          const SizedBox(height: TSpace.lg),
+          TNotice(m.orderAccepted ? 'The kitchen has not marked this as packed yet.' : 'The kitchen has not accepted this order yet.', icon: TIcons.hourglass, tone: Tone.warning),
+        ],
         const SizedBox(height: TSpace.lg),
         TCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Text('Pickup Checklist', style: TText.sectionTitle),
-              const Spacer(),
-              Text('Ready by ${d.window.split('–').first.trim()}', style: TText.label.brand),
-            ]),
+            Text('Check before you go', style: TText.sectionTitle),
             const SizedBox(height: TSpace.sm),
-            for (var i = 0; i < d.items.length; i++)
-              TCheckTile(
-                value: _checked.contains(i),
-                onChanged: (v) => setState(() => v ? _checked.add(i) : _checked.remove(i)),
-                title: d.items[i],
-                subtitle: 'Steel tiffin · labelled #${d.orderId}',
-              ),
-            TCheckTile(value: _sealed, onChanged: (v) => setState(() => _sealed = v), title: 'Tiffin bag sealed & hot'),
+            TCheckTile(value: _food, onChanged: open && today ? (v) => setState(() => _food = v) : null, title: m.title, subtitle: m.plan.isEmpty ? null : m.plan),
+            TCheckTile(value: _label, onChanged: open && today ? (v) => setState(() => _label = v) : null, title: 'Box is closed and for ${m.customer}', subtitle: m.ref),
           ]),
         ),
         const SizedBox(height: TSpace.lg),
         TCard(
-          padding: const EdgeInsets.all(TSpace.lg),
           child: Row(children: [
-            const IconWell(Icons.home_rounded),
+            const IconWell(TIcons.home),
             const SizedBox(width: TSpace.md),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Drop: ${d.customer}', style: TText.titleSm),
-                Text('${d.address} · ${d.distanceKm}\u00A0km', style: TText.bodySm.muted),
+                Text('Deliver to ${m.customer}', style: TText.titleSm),
+                Text([m.address, if (m.km case final km?) '${km.toStringAsFixed(1)}\u00A0km'].join(' · '), style: TText.bodySm.muted),
               ]),
             ),
           ]),
         ),
       ]),
       bottomNavigationBar: StickyBar(
-        top: !allChecked ? Text('Tick every item to confirm pickup', style: TText.bodySm.muted) : null,
-        child: d.status == DeliveryStatus.assigned
-            ? TButton('Accept Order First', onPressed: () => p.setStatus(d.id, DeliveryStatus.accepted))
-            : SlideToConfirm(
-                label: 'Slide to confirm pickup',
-                enabled: allChecked,
-                onConfirmed: () {
-                  p.setStatus(d.id, DeliveryStatus.pickedUp);
-                  context.replace(DeliveryDetailsScreen(id: d.id));
-                },
-              ),
+        top: open && today && !(_food && _label) ? Text('Tick both to confirm the pickup', style: TText.bodySm.muted) : null,
+        child: !today
+            ? TButton.secondary('Pick up on ${friendlyDate(m.date)}', icon: TIcons.calendar)
+            : !open
+                ? TButton(m.stage == MealStage.onTheWay ? 'Go to delivery' : m.stage.label, onPressed: m.stage == MealStage.onTheWay ? () => _open(context, m, replace: true) : null)
+                : _busy
+                    ? const TButton('Saving', loading: true)
+                    : SlideToConfirm(label: 'Slide to confirm pickup', enabled: _food && _label, onConfirmed: () => _pick(m)),
       ),
     );
   }
 }
 
-// ============================================================ P6 Delivery details
+// ============================================================ P6 Deliver
 
 class DeliveryDetailsScreen extends StatefulWidget {
   const DeliveryDetailsScreen({super.key, required this.id});
@@ -636,82 +508,77 @@ class DeliveryDetailsScreen extends StatefulWidget {
 class _DeliveryDetailsScreenState extends State<DeliveryDetailsScreen> {
   bool _arrived = false;
 
+  Future<void> _fail(StaffMeal m) async {
+    final reason = await askReason(context, title: 'Could not deliver?', subtitle: 'The meal is cancelled and TIFBOX sees the reason. Call the customer first.', reasons: const ['Customer did not answer', 'Address not found', 'Customer refused the meal', 'Meal was damaged', 'Vehicle problem']);
+    if (reason == null || !mounted) return;
+    if (!await showTConfirm(context, title: 'Cancel this meal?', message: '$reason. This cannot be undone here.', confirm: 'Yes, not delivered', cancel: 'Go back', destructive: true, icon: TIcons.block) || !mounted) return;
+    final p = context.partnerRead;
+    if (await tryAct(context, () => p.act(() => p.api.fail(m, reason)), done: 'Marked as not delivered') && mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.partner;
-    final d = p.byId(widget.id);
-    final delivered = d.status == DeliveryStatus.delivered;
+    final m = p.byId(widget.id);
+    if (m == null) return const _Gone();
+    final boxes = p.boxesToCollect(m).length;
+    final open = m.stage == MealStage.onTheWay;
     return Scaffold(
-      appBar: TAppBar(title: 'Delivery Details', subtitle: '#${d.orderId} · ${d.slot.label} · ${d.window}'),
+      appBar: TAppBar(title: 'Delivery', subtitle: '${m.ref} · ${m.when}'),
       body: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl), children: [
-        StepProgress(step: delivered ? 3 : 2, total: 3, labels: const ['Pickup', 'Deliver', 'Collect']),
+        StepProgress(step: m.stage.isDone ? 3 : 2, total: 3, labels: _steps),
         const SizedBox(height: TSpace.lg),
-        EspressoCard(
+        HeroCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('DELIVER TO', style: TText.overline.tint(TColors.inversePrimary)),
             const SizedBox(height: TSpace.xs),
-            Text(d.customer, style: TText.headlineLg.tint(Colors.white)),
+            Text(m.customer, style: TText.headlineLg.tint(Colors.white)),
             const SizedBox(height: TSpace.xs),
-            Text(d.address, style: TText.body.tint(Colors.white)),
-            Text('Landmark: ${d.landmark}', style: TText.bodySm.tint(TColors.inversePrimary)),
+            Text(m.address.isEmpty ? 'No address on this order. Call the customer.' : m.address, style: TText.body.tint(Colors.white)),
             const SizedBox(height: TSpace.lg),
             Row(children: [
-              Expanded(child: TButton('Call', icon: Icons.call_rounded, size: TButtonSize.md, variant: TButtonVariant.secondary, onPressed: () => callNumber(context, d.customerPhone))),
+              Expanded(child: TButton('Call', icon: TIcons.phone, size: TButtonSize.md, variant: TButtonVariant.secondary, onPressed: m.customerPhone == null ? null : () => callNumber(context, m.customerPhone!))),
               const SizedBox(width: TSpace.sm),
-              Expanded(child: TButton('Navigate', icon: Icons.navigation_rounded, size: TButtonSize.md, onPressed: () => openMaps(context, '${d.address} Bengaluru'))),
+              Expanded(child: TButton('Navigate', icon: TIcons.navigation, size: TButtonSize.md, variant: TButtonVariant.espresso, onPressed: m.mapQuery.isEmpty ? null : () => openMaps(context, m.mapQuery))),
             ]),
           ]),
         ),
-        if (d.notes != null) ...[
-          const SizedBox(height: TSpace.lg),
-          TNotice('Customer note: ${d.notes}', icon: Icons.sticky_note_2_rounded),
-        ],
         const SizedBox(height: TSpace.lg),
         TCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Order Items', style: TText.sectionTitle),
-            const SizedBox(height: TSpace.sm),
-            for (final it in d.items) Padding(padding: const EdgeInsets.symmetric(vertical: TSpace.xs), child: Row(children: [const VegMark(veg: true), const SizedBox(width: TSpace.sm), Text(it, style: TText.titleSm)])),
+            Text(m.title, style: TText.sectionTitle),
+            Text([m.kitchen, if (m.plan.isNotEmpty) m.plan].join(' · '), style: TText.bodySm.muted),
             const Divider(height: TSpace.xl),
             Row(children: [
-              const Icon(Icons.payments_rounded, color: TColors.primary),
+              Icon(TIcons.cash, color: m.due > 0 ? TColors.primary : TColors.success),
               const SizedBox(width: TSpace.sm),
-              Expanded(child: Text(d.cod > 0 ? 'Collect cash on delivery' : 'Prepaid via subscription', style: TText.titleSm)),
-              Text(d.cod > 0 ? rupees(d.cod) : '₹0', style: TText.headlineSm),
+              Expanded(child: Text(m.due > 0 ? 'Collect cash' : 'Nothing to collect', style: TText.titleSm)),
+              if (m.due > 0) Text(rupees(m.due), style: TText.headlineSm),
             ]),
-            if (d.collectTiffin) ...[
+            if (boxes > 0 && open) ...[
               const SizedBox(height: TSpace.md),
               Row(children: [
-                const Icon(Icons.recycling_rounded, color: TColors.warning),
+                const Icon(TIcons.recycle, color: TColors.warning),
                 const SizedBox(width: TSpace.sm),
-                Expanded(child: Text('Collect previous empty tiffin', style: TText.titleSm.tint(TColors.warning))),
+                Expanded(child: Text(boxes == 1 ? 'Take back 1 empty box' : 'Take back $boxes empty boxes', style: TText.titleSm.tint(TColors.warning))),
               ]),
             ],
           ]),
         ),
+        if (open) ...[const SizedBox(height: TSpace.lg), Center(child: TButton.text('Could not deliver', icon: TIcons.block, onPressed: () => _fail(m)))],
       ]),
       bottomNavigationBar: StickyBar(
-        child: delivered
-            ? TButton.secondary('Delivered at ${d.completedAt ?? ''}', icon: Icons.check_circle_rounded, onPressed: () => Navigator.pop(context))
+        child: !open
+            ? TButton.secondary([m.stage.label, if (m.deliveredAt != null && m.stage.isDone) 'at ${clock(m.deliveredAt!)}'].join(' '), icon: m.stage.isDone ? TIcons.checkCircle : TIcons.info, onPressed: () => Navigator.pop(context))
             : !_arrived
-                ? TButton("I've Arrived", icon: Icons.location_on_rounded, onPressed: () => setState(() => _arrived = true))
-                : d.cod > 0
-                    ? TButton('Collect ${rupees(d.cod)} Cash', icon: Icons.payments_rounded, onPressed: () => context.push(CodCollectionScreen(id: d.id)))
-                    : SlideToConfirm(
-                        label: 'Slide to mark delivered',
-                        color: TColors.success,
-                        onConfirmed: () {
-                          p.setStatus(d.id, DeliveryStatus.delivered, at: _now());
-                          if (d.collectTiffin) p.update(() => p.tiffinsCollected++);
-                          context.replace(const _PartnerSuccess(amount: 0));
-                        },
-                      ),
+                ? TButton("I've arrived", icon: TIcons.mapPin, onPressed: () => setState(() => _arrived = true))
+                : TButton(m.due > 0 ? 'Collect ${rupees(m.due)} cash' : 'Finish delivery', icon: m.due > 0 ? TIcons.cash : TIcons.check, onPressed: () => context.push<void>(CodCollectionScreen(id: m.id))),
       ),
     );
   }
 }
 
-// ============================================================ P7 COD collection
+// ============================================================ P7 Cash and boxes
 
 class CodCollectionScreen extends StatefulWidget {
   const CodCollectionScreen({super.key, required this.id});
@@ -722,8 +589,10 @@ class CodCollectionScreen extends StatefulWidget {
 }
 
 class _CodCollectionScreenState extends State<CodCollectionScreen> {
-  late final _received = TextEditingController();
-  bool _tiffin = true;
+  final _received = TextEditingController();
+  bool _later = false;
+  bool _busy = false;
+  late int _boxes = context.partnerRead.boxesToCollect(context.partnerRead.byId(widget.id)!).length;
 
   @override
   void initState() {
@@ -737,85 +606,106 @@ class _CodCollectionScreenState extends State<CodCollectionScreen> {
     super.dispose();
   }
 
+  Future<void> _finish(StaffMeal m, num cash) async {
+    setState(() => _busy = true);
+    final p = context.partnerRead;
+    final boxes = p.boxesToCollect(m).take(_boxes).toList();
+    final ok = await tryAct(context, () => p.act(() => p.api.deliver(m, cash)));
+    if (!mounted) return;
+    final now = p.byId(m.id);
+    if (!ok && now?.stage.isDone != true) {
+      setState(() {
+        _busy = false;
+        // The answer got lost, but the cash is recorded: do not ask for it again.
+        if (now != null && now.due < m.due) _received.text = '';
+      });
+      if (now != null && now.due < m.due) showTSnack(context, '${rupees(m.due - now.due)} is already recorded. ${rupees(now.due)} is still due.');
+      return;
+    }
+    // The meal is delivered. A box that fails to save stays on the Boxes tab.
+    var saved = 0;
+    if (boxes.isNotEmpty) {
+      await tryAct(context, () => p.act(() async {
+        for (final b in boxes) {
+          await p.api.boxBack(b);
+          saved++;
+        }
+      }));
+    }
+    if (!mounted) return;
+    Navigator.of(context)
+      ..pop()
+      ..pushReplacement(MaterialPageRoute<void>(builder: (_) => _PartnerSuccess(cash: cash, boxes: saved)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.partner;
-    final d = p.byId(widget.id);
-    final got = int.tryParse(_received.text) ?? 0;
-    final change = got - d.cod;
-    final ok = got >= d.cod;
-    final quick = {d.cod, ((d.cod / 100).ceil() * 100), 500}.where((v) => v >= d.cod).toList()..sort();
+    final m = p.byId(widget.id);
+    if (m == null) return const _Gone();
+    final out = p.boxesToCollect(m).length;
+    final got = num.tryParse(_received.text) ?? 0;
+    final change = got - m.due;
+    final ok = m.due == 0 || got >= m.due || _later;
+    final quick = {m.due, for (final n in [100, 500]) (m.due / n).ceil() * n}.toList()..sort();
     return Scaffold(
-      appBar: TAppBar(title: 'COD Collection', subtitle: '#${d.orderId} · ${d.customer}'),
+      appBar: TAppBar(title: m.due > 0 ? 'Collect cash' : 'Finish delivery', subtitle: '${m.ref} · ${m.customer}'),
       body: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl), children: [
-        const StepProgress(step: 3, total: 3, labels: ['Pickup', 'Deliver', 'Collect']),
-        const SizedBox(height: TSpace.lg),
-        EspressoCard(
-          padding: const EdgeInsets.all(TSpace.xl),
-          child: Column(children: [
-            Text('AMOUNT TO COLLECT', style: TText.overline.tint(TColors.inversePrimary)),
-            const SizedBox(height: TSpace.xs),
-            Text(rupees(d.cod), style: TText.displayLg.tint(Colors.white)),
-            Text('${d.items.join(', ')} · Cash only', style: TText.bodySm.tint(TColors.inversePrimary)),
-          ]),
-        ),
-        const SizedBox(height: TSpace.xl),
-        TTextField(label: 'Cash received', hint: 'Enter amount', controller: _received, keyboardType: TextInputType.number, icon: Icons.currency_rupee_rounded),
-        const SizedBox(height: TSpace.md),
-        Wrap(spacing: TSpace.sm, children: [
-          for (final q in quick) TChip(q == d.cod ? 'Exact ${rupees(q)}' : rupees(q), selected: got == q, onTap: () => _received.text = '$q'),
-        ]),
-        const SizedBox(height: TSpace.lg),
-        AnimatedSwitcher(
-          duration: TMotion.stateChange,
-          child: got == 0
-              ? const SizedBox.shrink()
-              : TNotice(
-                  ok ? (change == 0 ? 'Exact amount received' : 'Return change: ${rupees(change)}') : 'Short by ${rupees(-change)}',
-                  key: ValueKey(ok),
-                  icon: ok ? Icons.check_circle_rounded : Icons.error_rounded,
-                  tone: ok ? Tone.success : Tone.error,
-                ),
-        ),
-        if (d.collectTiffin) ...[
-          const SizedBox(height: TSpace.lg),
-          TCard(
-            padding: EdgeInsets.zero,
-            child: TSwitchTile(
-              value: _tiffin,
-              onChanged: (v) => setState(() => _tiffin = v),
-              title: 'Empty tiffin collected',
-              subtitle: 'Previous steel box returned by customer',
-              leading: const IconWell(Icons.recycling_rounded, color: TColors.warning, background: TColors.warningContainer),
+        if (m.due > 0) ...[
+          HeroCard(
+            padding: const EdgeInsets.all(TSpace.xl),
+            child: Center(
+              child: Column(children: [
+                Text('AMOUNT TO COLLECT', style: TText.overline.tint(TColors.inversePrimary)),
+                const SizedBox(height: TSpace.xs),
+                Text(rupees(m.due), style: TText.displayLg.tint(Colors.white)),
+                Text('Cash only', style: TText.bodySm.tint(TColors.inversePrimary)),
+              ]),
             ),
           ),
+          const SizedBox(height: TSpace.xl),
+          TTextField(label: 'Cash received', hint: 'Enter amount', controller: _received, keyboardType: const TextInputType.numberWithOptions(decimal: true), inputFormatters: _amount, icon: TIcons.rupee, enabled: !_busy),
+          const SizedBox(height: TSpace.md),
+          Wrap(spacing: TSpace.sm, runSpacing: TSpace.sm, children: [
+            for (final q in quick) TChip(q == m.due ? 'Exact ${rupees(q)}' : rupees(q), selected: got == q, onTap: _busy ? null : () => _received.text = '$q'),
+          ]),
+          const SizedBox(height: TSpace.lg),
+          if (got >= m.due)
+            TNotice(change == 0 ? 'Exact amount received' : 'Return change: ${rupees(change)}', icon: TIcons.checkCircle, tone: Tone.success)
+          else ...[
+            if (got > 0) ...[TNotice('Short by ${rupees(-change)}', icon: TIcons.alert, tone: Tone.error), const SizedBox(height: TSpace.sm)],
+            TCheckTile(value: _later, onChanged: _busy ? null : (v) => setState(() => _later = v), title: 'Customer pays the rest later', subtitle: 'It stays due and is asked for at the next delivery.'),
+          ],
+          const SizedBox(height: TSpace.lg),
         ],
+        if (out > 0)
+          TCard(child: CountField(label: 'Empty boxes taken back', subtitle: '$out still with ${m.customer}', value: _boxes, max: out, onChanged: (v) => _busy ? null : setState(() => _boxes = v)))
+        else if (m.due == 0)
+          const TNotice('Nothing to collect. Hand over the meal and finish.', icon: TIcons.checkCircle, tone: Tone.success),
       ]),
       bottomNavigationBar: StickyBar(
-        child: SlideToConfirm(
-          label: 'Slide: cash collected & delivered',
-          color: TColors.success,
-          enabled: ok,
-          onConfirmed: () {
-            p.setStatus(d.id, DeliveryStatus.delivered, at: _now());
-            if (d.collectTiffin && _tiffin) p.update(() => p.tiffinsCollected++);
-            Navigator.of(context)
-              ..pop()
-              ..pushReplacement(MaterialPageRoute(builder: (_) => _PartnerSuccess(amount: d.cod)));
-          },
-        ),
+        child: _busy
+            ? const TButton('Saving', loading: true)
+            : SlideToConfirm(
+                label: m.due == 0 ? 'Slide to mark delivered' : (got >= m.due ? 'Slide: cash taken & delivered' : 'Slide: delivered, rest later'),
+                color: TColors.success,
+                enabled: ok,
+                onConfirmed: () => _finish(m, got > m.due ? m.due : got),
+              ),
       ),
     );
   }
 }
 
 class _PartnerSuccess extends StatelessWidget {
-  const _PartnerSuccess({required this.amount});
-  final int amount;
+  const _PartnerSuccess({required this.cash, required this.boxes});
+  final num cash;
+  final int boxes;
 
   @override
   Widget build(BuildContext context) {
     final p = context.partner;
+    final n = p.next;
     return Scaffold(
       backgroundColor: TColors.surface,
       body: SafeArea(
@@ -825,29 +715,105 @@ class _PartnerSuccess extends StatelessWidget {
             const Spacer(),
             const SuccessCheck(),
             Text('Delivered!', style: TText.display),
-            const SizedBox(height: TSpace.sm),
-            Text(amount > 0 ? '${rupees(amount)} cash collected. Great job!' : 'Tiffin delivered. Great job!', style: TText.bodyLg.muted),
             const SizedBox(height: TSpace.xl),
             TCard(color: TColors.surfaceLow, shadow: false, child: Column(children: [
-              BillRow('Deliveries today', '${p.done.length}/${p.deliveries.length}'),
-              BillRow('COD in hand', rupees(p.codCollected)),
-              BillRow('Earnings today', rupees(p.earnings), valueColor: TColors.success),
+              BillRow('Cash collected', rupees(cash)),
+              if (boxes > 0) BillRow('Boxes taken back', '$boxes'),
+              BillRow('Delivered today', '${p.done.length}'),
+              BillRow('Cash in hand', rupees(p.cashInHand)),
             ])),
             const Spacer(),
-            TButton(p.next != null ? 'Next Delivery' : 'Back to Dashboard', icon: p.next != null ? Icons.arrow_forward_rounded : null, onPressed: () {
-              final n = p.next;
-              if (n != null) {
-                context.replace(n.status == DeliveryStatus.accepted ? PickupDetailsScreen(id: n.id) : DeliveryDetailsScreen(id: n.id));
-              } else {
-                Navigator.pop(context);
-              }
-            }),
+            TButton(n != null ? 'Next delivery' : 'Back to home', icon: n != null ? TIcons.arrowRight : null, onPressed: () => n != null ? _open(context, n, replace: true) : Navigator.pop(context)),
             const SizedBox(height: TSpace.md),
           ]),
         ),
       ),
     );
   }
+}
+
+// ============================================================ Boxes
+
+class PartnerBoxesScreen extends StatelessWidget {
+  const PartnerBoxesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.partner;
+    final counts = p.data.handovers.where((h) => !h.closed && h.given > 0).toList();
+    final out = p.boxesOut;
+    return Scaffold(
+      appBar: const TAppBar(title: 'Tiffin boxes', large: true, showBack: false),
+      body: RefreshIndicator(
+        onRefresh: p.refresh,
+        child: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl), children: [
+          const SectionHeader.flush('With the kitchens', subtitle: 'Boxes a kitchen gave you, and boxes you bring back'),
+          if (counts.isEmpty) const TNotice('No open box counts.', icon: TIcons.checkCircle),
+          for (final h in counts)
+            Padding(
+              padding: const EdgeInsets.only(bottom: TSpace.sm),
+              child: TCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(p.kitchenOf(h), style: TText.titleMd),
+                  Text('${friendlyDate(h.date)}, ${h.half}', style: TText.bodySm.muted),
+                  const SizedBox(height: TSpace.sm),
+                  BillRow('Given to you', '${h.given}'),
+                  BillRow('Brought back', '${h.back}'),
+                  const SizedBox(height: TSpace.md),
+                  if (h.waitsForRider) ...[
+                    BusyButton('Yes, I got ${h.given} ${h.given == 1 ? 'box' : 'boxes'}', size: TButtonSize.md, onPressed: () => tryAct(context, () => p.act(() => p.api.confirmReceived(h)), done: 'Confirmed')),
+                    const SizedBox(height: TSpace.xs),
+                    Text('Wrong number? Ask the kitchen to correct it first.', style: TText.bodySm.muted),
+                  ] else
+                    TButton.secondary('Bring back boxes', size: TButtonSize.md, onPressed: () => showTSheet<void>(context, title: 'Boxes brought back', subtitle: p.kitchenOf(h), builder: (_) => _ReturnBoxes(h))),
+                ]),
+              ),
+            ),
+          const SizedBox(height: TSpace.xl),
+          const SectionHeader.flush('With customers', subtitle: 'From your deliveries in the last two weeks'),
+          if (out.isEmpty) const TNotice('No boxes are out.', icon: TIcons.checkCircle),
+          for (final m in out)
+            Padding(
+              padding: const EdgeInsets.only(bottom: TSpace.sm),
+              child: TCard(
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(m.customer, style: TText.titleSm),
+                      Text('${friendlyDate(m.date)}, ${m.slot.label} · ${m.kitchen}', style: TText.bodySm.muted),
+                    ]),
+                  ),
+                  const SizedBox(width: TSpace.sm),
+                  BusyButton('Got it back', variant: TButtonVariant.tonal, size: TButtonSize.sm, expand: false, onPressed: () => tryAct(context, () => p.act(() => p.api.boxBack(m)), done: 'Box marked as returned')),
+                ]),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _ReturnBoxes extends StatefulWidget {
+  const _ReturnBoxes(this.h);
+  final Handover h;
+
+  @override
+  State<_ReturnBoxes> createState() => _ReturnBoxesState();
+}
+
+class _ReturnBoxesState extends State<_ReturnBoxes> {
+  late int _n = widget.h.given;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        CountField(label: 'Brought back in total', subtitle: 'Of ${widget.h.given} given to you', value: _n, max: widget.h.given, onChanged: (v) => setState(() => _n = v)),
+        const SizedBox(height: TSpace.xl),
+        BusyButton('Save', onPressed: () async {
+          final p = context.partnerRead;
+          if (await tryAct(context, () => p.act(() => p.api.confirmReturned(widget.h, _n))) && context.mounted) Navigator.pop(context);
+        }),
+      ]);
 }
 
 // ============================================================ P8 History
@@ -860,71 +826,58 @@ class PartnerHistoryScreen extends StatefulWidget {
 }
 
 class _PartnerHistoryScreenState extends State<PartnerHistoryScreen> {
-  String _range = 'Today';
-
-  static const _past = [
-    ('Yesterday', 14, 2380, 490),
-    ('Dec 18', 12, 1960, 420),
-    ('Dec 17', 15, 2610, 525),
-  ];
+  int _range = 0;
 
   @override
   Widget build(BuildContext context) {
     final p = context.partner;
-    final todayRows = p.done;
+    final today = PartnerState.today;
+    final from = DateTime(today.year, today.month, today.day - const [0, 6, 14][_range]);
+    final list = p.data.meals.where((m) => !m.date.isBefore(from) && !m.date.isAfter(today) && (m.stage.isDone || m.stage == MealStage.cancelled)).toList().reversed.toList();
+    final done = list.where((m) => m.stage.isDone).length;
+    final cash = p.data.cash.where((c) => !c.at.isBefore(from));
+    final days = {for (final m in list) m.date};
     return Scaffold(
       appBar: const TAppBar(title: 'History', large: true, showBack: false),
-      body: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl), children: [
-        Row(children: [for (final r in const ['Today', 'This week']) ...[TChip(r, selected: _range == r, onTap: () => setState(() => _range = r)), const SizedBox(width: TSpace.sm)]]),
-        const SizedBox(height: TSpace.lg),
-        EspressoCard(
-          child: Row(children: [
-            for (final (l, v) in [
-              ('Deliveries', _range == 'Today' ? '${p.done.length}' : '${p.done.length + 41}'),
-              ('COD', _range == 'Today' ? rupees(p.codCollected) : rupees(p.codCollected + 6950)),
-              ('Earned', _range == 'Today' ? rupees(p.earnings) : rupees(p.earnings + 1435)),
-            ])
-              Expanded(child: Column(children: [Text(v, style: TText.headline.tint(Colors.white)), Text(l, style: TText.bodySm.tint(TColors.inversePrimary))])),
-          ]),
-        ),
-        const SizedBox(height: TSpace.xl),
-        if (_range == 'Today') ...[
-          if (todayRows.isEmpty) const EmptyState(compact: true, icon: Icons.history_rounded, title: 'No completed deliveries yet', message: 'Finished drops appear here.'),
-          for (final d in todayRows)
-            Padding(
-              padding: const EdgeInsets.only(bottom: TSpace.sm),
-              child: TCard(
-                padding: const EdgeInsets.all(TSpace.lg),
+      body: Column(children: [
+        ChipRail(labels: const ['Today', 'Last 7 days', 'Last 2 weeks'], index: _range, onChanged: (i) => setState(() => _range = i)),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: p.refresh,
+            child: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl), children: [
+              HeroCard(
                 child: Row(children: [
-                  IconWell(d.slot.icon, color: TColors.success, background: TColors.successContainer),
-                  const SizedBox(width: TSpace.md),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(d.customer, style: TText.titleSm),
-                      Text('#${d.orderId} · ${d.slot.label} · ${d.completedAt ?? ''}', style: TText.bodySm.muted),
-                    ]),
+                  for (final (l, v) in [('Delivered', '$done'), ('Not delivered', '${list.length - done}'), ('Cash', rupees(cash.fold<num>(0, (a, c) => a + c.amount)))])
+                    Expanded(child: Column(children: [Text(v, style: TText.headline.tint(Colors.white)), Text(l, style: TText.bodySm.tint(TColors.inversePrimary), textAlign: TextAlign.center)])),
+                ]),
+              ),
+              const SizedBox(height: TSpace.xl),
+              if (list.isEmpty) const EmptyState(compact: true, icon: TIcons.history, title: 'No finished deliveries', message: 'Deliveries you finish appear here.'),
+              for (final d in days) ...[
+                SectionHeader.flush(friendlyDate(d), trailing: Text('${rupees(p.cashOn(d))} cash', style: TText.label.muted)),
+                for (final m in list.where((m) => m.date == d))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: TSpace.sm),
+                    child: TCard(
+                      child: Row(children: [
+                        IconWell(m.slot.icon, color: m.stage.isDone ? TColors.success : TColors.error, background: m.stage.isDone ? TColors.successContainer : TColors.errorContainer),
+                        const SizedBox(width: TSpace.md),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(m.customer, style: TText.titleSm),
+                            Text([m.ref, m.slot.label, if (m.deliveredAt != null && m.stage.isDone) clock(m.deliveredAt!)].join(' · '), style: TText.bodySm.muted),
+                          ]),
+                        ),
+                        const SizedBox(width: TSpace.sm),
+                        TBadge.status(m.stage.isDone ? m.stage.label : 'Not delivered', tone: m.stage.tone),
+                      ]),
+                    ),
                   ),
-                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Text(d.cod > 0 ? rupees(d.cod) : 'Prepaid', style: TText.titleSm),
-                    Text('+${rupees(d.earning)}', style: TText.bodySm.tint(TColors.success)),
-                  ]),
-                ]),
-              ),
-            ),
-        ] else
-          for (final (day, n, cod, earn) in _past)
-            Padding(
-              padding: const EdgeInsets.only(bottom: TSpace.sm),
-              child: TCard(
-                padding: const EdgeInsets.all(TSpace.lg),
-                child: Row(children: [
-                  const IconWell(Icons.calendar_today_rounded),
-                  const SizedBox(width: TSpace.md),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(day, style: TText.titleSm), Text('$n deliveries · COD ${rupees(cod)}', style: TText.bodySm.muted)])),
-                  Text('+${rupees(earn)}', style: TText.titleSm.tint(TColors.success)),
-                ]),
-              ),
-            ),
+                const SizedBox(height: TSpace.md),
+              ],
+            ]),
+          ),
+        ),
       ]),
     );
   }
@@ -938,47 +891,45 @@ class PartnerProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.partner;
+    final d = p.data;
     return Scaffold(
       appBar: const TAppBar(title: 'Profile', large: true, showBack: false),
       body: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl), children: [
         TCard(
           child: Row(children: [
-            Initials(p.name, size: 64),
+            Initials(d.name, size: 64),
             const SizedBox(width: TSpace.lg),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(p.name, style: TText.headlineSm),
-                Text('${p.partnerId} · ${p.phone}', style: TText.bodySm.muted),
-                const SizedBox(height: TSpace.sm),
-                Row(children: [RatingPill(p.rating), const SizedBox(width: TSpace.sm), const TBadge('Verified Partner', tone: Tone.success, icon: Icons.verified_rounded, dense: true)]),
+                Text(d.name, style: TText.headlineSm),
+                if (d.phone != null) Text(d.phone!, style: TText.bodySm.muted),
               ]),
             ),
           ]),
         ),
-        const SizedBox(height: TSpace.lg),
-        TNotice('Deposit at the hub by 10:30 PM tonight', title: 'COD to deposit: ${rupees(p.codCollected)}', icon: Icons.account_balance_rounded, tone: Tone.warning),
+        if (p.cashInHand > 0) ...[const SizedBox(height: TSpace.lg), TNotice('Hand it in when you end your duty.', title: 'Cash in hand: ${rupees(p.cashInHand)}', icon: TIcons.bank, tone: Tone.warning)],
         const SizedBox(height: TSpace.lg),
         TCard(
           padding: const EdgeInsets.symmetric(vertical: TSpace.xs),
           child: Column(children: [
-            TListTile(icon: Icons.two_wheeler_rounded, title: 'Vehicle', subtitle: p.vehicle),
-            const TListTile(icon: Icons.badge_rounded, title: 'Documents', subtitle: 'DL, RC & Aadhaar verified', trailing: Icon(Icons.check_circle_rounded, color: TColors.success)),
-            const TListTile(icon: Icons.account_balance_wallet_rounded, title: 'Payout account', subtitle: 'HDFC •••• 4821 · weekly on Monday'),
-            const TListTile(icon: Icons.schedule_rounded, title: 'Shift preference', subtitle: 'Lunch & Dinner slots'),
+            TListTile(icon: TIcons.bike, title: 'Vehicle', subtitle: d.vehicle ?? 'Not set'),
+            TListTile(icon: TIcons.mapPin, title: 'Your areas', subtitle: d.areas.isEmpty ? 'Not set' : d.areas.join(', ')),
           ]),
         ),
-        const SizedBox(height: TSpace.md),
+        const SizedBox(height: TSpace.sm),
+        Text('TIFBOX keeps these details. Message support to change them.', style: TText.bodySm.muted),
+        const SizedBox(height: TSpace.lg),
         TCard(
           padding: const EdgeInsets.symmetric(vertical: TSpace.xs),
           child: Column(children: [
-            TListTile(icon: Icons.support_agent_rounded, title: 'Partner Support', subtitle: 'WhatsApp · 6 AM – 11 PM', onTap: () => openWhatsApp(context, '+919876500001', text: 'Partner ${p.partnerId} needs help')),
-            TListTile(icon: Icons.sos_rounded, title: 'Emergency SOS', danger: true, onTap: () => callNumber(context, '112')),
+            TListTile(icon: TIcons.support, title: 'TIFBOX support', subtitle: 'WhatsApp', onTap: () => openWhatsApp(context, supportWhatsApp, text: 'Hi TIFBOX, this is ${d.name}, delivery partner. I need help with ')),
+            TListTile(icon: TIcons.sos, title: 'Emergency: call 112', danger: true, onTap: () => callNumber(context, '112')),
           ]),
         ),
         const SizedBox(height: TSpace.xl),
-        TButton('Log Out', variant: TButtonVariant.danger, icon: Icons.logout_rounded, onPressed: () async {
-          final ok = await showTConfirm(context, title: 'Log out?', message: 'You will stop receiving assignments.', confirm: 'Log Out', destructive: true, icon: Icons.logout_rounded);
-          if (ok) p.update(() => p.loggedIn = false);
+        TButton('Sign out', variant: TButtonVariant.danger, icon: TIcons.logOut, onPressed: () async {
+          final ok = await showTConfirm(context, title: 'Sign out?', message: p.onDuty ? 'You are still on duty. End your duty first so your cash is recorded.' : 'You need to sign in again to see your deliveries.', confirm: 'Sign out', destructive: true, icon: TIcons.logOut);
+          if (ok) await p.signOut();
         }),
       ]),
     );

@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../errors.dart';
+import '../../data/models.dart' show ImageRef;
+import '../icons.dart';
 import '../tokens.dart';
 import 'buttons.dart';
 import 'layout.dart';
+import 'media.dart';
 
 // ============================================================ Skeleton
 
@@ -95,6 +99,16 @@ class SkeletonBox extends StatelessWidget {
       );
 }
 
+/// The one waiting spinner, for the few places with nothing to outline yet.
+class TSpinner extends StatelessWidget {
+  const TSpinner({super.key, this.size = TIcon.lg, this.color = TColors.primary});
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(width: size, height: size, child: CircularProgressIndicator(strokeWidth: 2.4, color: color, semanticsLabel: 'Loading'));
+}
+
 /// Single shimmering box (image placeholders).
 class Skeleton extends StatelessWidget {
   const Skeleton({super.key, this.width, this.height, this.radius = TRadius.md});
@@ -115,7 +129,7 @@ class KitchenCardSkeleton extends StatelessWidget {
         decoration: BoxDecoration(color: TColors.surface, borderRadius: TRadius.card, boxShadow: TShadow.soft),
         clipBehavior: Clip.antiAlias,
         child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SkeletonBox(height: 176, radius: 0, width: double.infinity),
+          SkeletonBox(height: 196, radius: 0, width: double.infinity),
           Padding(
             padding: EdgeInsets.all(TSpace.md),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -128,7 +142,7 @@ class KitchenCardSkeleton extends StatelessWidget {
                 SizedBox(width: TSpace.sm),
                 SkeletonBox(width: 56, height: 22, radius: 99),
                 Spacer(),
-                SkeletonBox(width: 96, height: 36, radius: 99),
+                SkeletonBox(width: 90, height: 36, radius: 12),
               ]),
             ]),
           ),
@@ -207,13 +221,13 @@ class EmptyState extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: TSpace.page, vertical: compact ? TSpace.xl : 48),
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
-          duration: TMotion.of(context, TMotion.emphasis),
-          curve: TMotion.enterCurve,
-          builder: (context, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 16 * (1 - v)), child: child)),
+          duration: TMotion.of(context, TMotion.surfaceEnter),
+          curve: TMotion.stateCurve,
+          builder: (context, v, child) => Opacity(opacity: v, child: child),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ExcludeSemantics(child: _StateArt(icon: icon, tone: tone, size: compact ? 96 : 132)),
+            ExcludeSemantics(child: tone == StateTone.brand ? _PlateArt(icon: icon, size: compact ? 104 : 148) : _StateArt(icon: icon, tone: tone, size: compact ? 96 : 132)),
             const SizedBox(height: TSpace.lg),
-            Text(title, style: TText.headlineSm, textAlign: TextAlign.center),
+            Text(title, style: TText.headline, textAlign: TextAlign.center),
             const SizedBox(height: TSpace.xs + 2),
             Text(message, style: TText.body.muted, textAlign: TextAlign.center),
             if (actionLabel != null) ...[
@@ -229,6 +243,40 @@ class EmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Illustration for "nothing here yet": a full plate, with the screen's icon
+/// on a coral badge.
+class _PlateArt extends StatelessWidget {
+  const _PlateArt({required this.icon, required this.size});
+  final IconData icon;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: size * 1.1,
+        height: size,
+        child: Stack(children: [
+          Positioned(
+            left: size * .05,
+            child: Container(
+              padding: const EdgeInsets.all(TSpace.xs + 2),
+              decoration: BoxDecoration(color: TColors.surface, shape: BoxShape.circle, border: Border.all(color: TColors.hairline)),
+              child: FoodImage(ImageRef.asset(FoodImage.asset('papad_thali')), width: size - 14, height: size - 14, circle: true),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Container(
+              width: size * .36,
+              height: size * .36,
+              decoration: BoxDecoration(color: TColors.primary, shape: BoxShape.circle, border: Border.all(color: TColors.canvas, width: 4)),
+              child: Icon(icon, size: TIcon.md, color: TColors.onPrimary),
+            ),
+          ),
+        ]),
+      );
 }
 
 /// Illustration for empty / error states: a tinted halo, a white disc with
@@ -260,7 +308,7 @@ class _StateArt extends StatelessWidget {
           child: Icon(icon, size: size * .3, color: ink),
         ),
         Positioned(left: size * .04, top: size * .18, child: dot(size * .09, ink.withValues(alpha: .85))),
-        Positioned(right: size * .06, top: size * .08, child: dot(size * .06, TColors.primaryContainer.withValues(alpha: .5))),
+        Positioned(right: size * .06, top: size * .08, child: dot(size * .06, TColors.primaryContainer.withValues(alpha: .8))),
         Positioned(right: size * .02, bottom: size * .2, child: dot(size * .11, halo)),
       ]),
     );
@@ -289,10 +337,11 @@ class ErrorState extends StatelessWidget {
   Widget build(BuildContext context) {
     final kind = error is ApiException ? (error as ApiException).kind : (error == null ? null : ApiFailure.server);
     final (IconData i, String t, String m) = switch (kind) {
-      ApiFailure.offline => (Icons.wifi_off_rounded, "You're offline", 'Check your mobile data or Wi-Fi. Your cart is safe, so pick up where you left off.'),
-      ApiFailure.timeout => (Icons.hourglass_bottom_rounded, 'This is taking too long', 'The network seems slow right now. Give it another go.'),
-      ApiFailure.server => (Icons.cloud_off_rounded, "Our kitchen's server hiccuped", "It's not you, it's us. Please try again in a moment."),
-      null => (Icons.error_outline_rounded, 'Something went wrong', 'Please try again.'),
+      ApiFailure.offline => (TIcons.wifiOff, "You're offline", 'Check your mobile data or Wi-Fi. Your choices are saved, so pick up where you left off.'),
+      ApiFailure.timeout => (TIcons.hourglass, 'This is taking too long', 'The network seems slow right now. Give it another go.'),
+      ApiFailure.server => (TIcons.cloudOff, "Our kitchen's server hiccuped", "It's not you, it's us. Please try again in a moment."),
+      ApiFailure.rejected => (TIcons.info, "That didn't go through", '$error'),
+      null => (TIcons.alert, 'Something went wrong', 'Please try again.'),
     };
     return EmptyState(
       icon: icon ?? i,
@@ -310,11 +359,18 @@ class ErrorState extends StatelessWidget {
 
 /// Loads [load] and renders skeleton → data / empty / error, with
 /// pull-to-refresh on the data state. Every data-driven screen uses this.
+///
+/// When [cached] already has an answer it is on screen from the first frame
+/// and [load] only brings it up to date: placeholders are for data the app has
+/// never seen. Loaded content is never replaced by a failed refresh, unless
+/// the server refused it.
 class AsyncView<T> extends StatefulWidget {
   const AsyncView({
     super.key,
     required this.load,
     required this.builder,
+    this.cached,
+    this.onRefresh,
     this.skeleton,
     this.isEmpty,
     this.empty,
@@ -323,6 +379,12 @@ class AsyncView<T> extends StatefulWidget {
   });
 
   final Future<T> Function() load;
+
+  /// What is known already, or null.
+  final T? Function()? cached;
+
+  /// Runs before a pull to refresh: forget what was kept, so it is asked anew.
+  final VoidCallback? onRefresh;
   final Widget Function(BuildContext context, T data, Future<void> Function() refresh) builder;
   final Widget? skeleton;
   final bool Function(T data)? isEmpty;
@@ -335,23 +397,26 @@ class AsyncView<T> extends StatefulWidget {
 }
 
 class AsyncViewState<T> extends State<AsyncView<T>> {
-  T? _data;
+  late T? _data = widget.cached?.call();
   Object? _error;
-  bool _loading = true;
+  late bool _loading = _data == null;
 
   @override
   void initState() {
     super.initState();
-    reload();
+    unawaited(_load());
   }
 
-  Future<void> reload({bool silent = false}) async {
-    if (!silent) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
+  /// Starts over with placeholders ("Try again").
+  Future<void> reload() {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    return _load();
+  }
+
+  Future<void> _load({bool asked = false}) async {
     try {
       final d = await widget.load();
       if (!mounted) return;
@@ -362,6 +427,11 @@ class AsyncViewState<T> extends State<AsyncView<T>> {
       });
     } catch (e) {
       if (!mounted) return;
+      final refused = e is ApiException && e.kind == ApiFailure.rejected;
+      if (_data != null && !refused) {
+        if (asked) showTSnack(context, e is ApiException ? e.message : 'Something went wrong. Please try again.', tone: SnackTone.error);
+        return;
+      }
       setState(() {
         _error = e;
         _loading = false;
@@ -369,9 +439,10 @@ class AsyncViewState<T> extends State<AsyncView<T>> {
     }
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh() {
     HapticFeedback.mediumImpact();
-    await reload(silent: true);
+    widget.onRefresh?.call();
+    return _load(asked: true);
   }
 
   @override
@@ -419,7 +490,7 @@ class AsyncViewState<T> extends State<AsyncView<T>> {
         child: widget.refreshable ? RefreshIndicator(onRefresh: _refresh, color: TColors.primary, child: body) : body,
       );
     }
-    return AnimatedSwitcher(duration: TMotion.surfaceEnter, switchInCurve: TMotion.enterCurve, child: child);
+    return AnimatedSwitcher(duration: TMotion.of(context, TMotion.surfaceExit), child: child);
   }
 }
 
@@ -427,12 +498,12 @@ class AsyncViewState<T> extends State<AsyncView<T>> {
 
 enum SnackTone { info, success, error }
 
-/// Snackbar: espresso floating bar with a tone icon and optional action.
+/// Snackbar: dark floating bar with a tone icon and optional action.
 void showTSnack(BuildContext context, String message, {SnackTone tone = SnackTone.info, String? action, VoidCallback? onAction}) {
   final icon = switch (tone) {
-    SnackTone.info => Icons.info_rounded,
-    SnackTone.success => Icons.check_circle_rounded,
-    SnackTone.error => Icons.error_rounded,
+    SnackTone.info => TIcons.info,
+    SnackTone.success => TIcons.checkCircle,
+    SnackTone.error => TIcons.alert,
   };
   final color = switch (tone) {
     SnackTone.info => TColors.inversePrimary,
@@ -465,14 +536,14 @@ Future<T?> showTSheet<T>(BuildContext context, {required String title, required 
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Center(
             child: Container(
-              width: 40,
-              height: 4,
+              width: 44,
+              height: 5,
               margin: const EdgeInsets.only(top: TSpace.md, bottom: TSpace.xs),
               decoration: BoxDecoration(color: TColors.outlineVariant, borderRadius: TRadius.pill),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.sm, TSpace.sm),
+            padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.xs, TSpace.page, TSpace.md),
             child: Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -480,7 +551,7 @@ Future<T?> showTSheet<T>(BuildContext context, {required String title, required 
                   if (subtitle != null) ...[const SizedBox(height: TSpace.xxs), Text(subtitle, style: TText.body.muted)],
                 ]),
               ),
-              IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(ctx)),
+              TIconButton(TIcons.close, tooltip: 'Close', background: TColors.surfaceContainer, size: 38, edge: TButtonEdge.end, onPressed: () => Navigator.pop(ctx)),
             ]),
           ),
           Flexible(
@@ -494,33 +565,41 @@ Future<T?> showTSheet<T>(BuildContext context, {required String title, required 
   );
 }
 
+/// A question over the page: icon, title, message, an optional [detail] line
+/// and full-width [actions].
+Future<T?> showTDialog<T>(BuildContext context,
+        {required String title, required String message, String? detail, required IconData icon, bool destructive = false, required List<Widget> Function(BuildContext ctx) actions}) =>
+    showDialog<T>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: TSpace.page),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(TSpace.xl),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            IconWell(icon, size: 64, color: destructive ? TColors.error : TColors.primary, background: destructive ? TColors.errorContainer : TColors.secondaryContainer),
+            const SizedBox(height: TSpace.lg),
+            Text(title, style: TText.headline, textAlign: TextAlign.center),
+            const SizedBox(height: TSpace.sm),
+            Text(message, style: TText.body.muted, textAlign: TextAlign.center),
+            if (detail != null) ...[const SizedBox(height: TSpace.md), Text(detail, style: TText.titleSm, textAlign: TextAlign.center)],
+            const SizedBox(height: TSpace.xl),
+            for (final (i, a) in actions(ctx).indexed) ...[if (i > 0) const SizedBox(height: TSpace.sm), a],
+          ]),
+        ),
+      ),
+    );
+
 /// Confirmation dialog with icon, title, message and two pill actions.
 Future<bool> showTConfirm(BuildContext context,
-    {required String title, required String message, String confirm = 'Confirm', String cancel = 'Cancel', IconData icon = Icons.help_rounded, bool destructive = false}) async {
-  final r = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: TSpace.section),
-      child: Padding(
-        padding: const EdgeInsets.all(TSpace.xl),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          IconWell(icon, size: 64, color: destructive ? TColors.error : TColors.primary, background: destructive ? TColors.errorContainer : TColors.secondaryContainer),
-          const SizedBox(height: TSpace.lg),
-          Text(title, style: TText.headline, textAlign: TextAlign.center),
-          const SizedBox(height: TSpace.sm),
-          Text(message, style: TText.body.muted, textAlign: TextAlign.center),
-          const SizedBox(height: TSpace.xl),
-          TButton(confirm, variant: destructive ? TButtonVariant.danger : TButtonVariant.primary, size: TButtonSize.md, onPressed: () => Navigator.pop(ctx, true)),
-          const SizedBox(height: TSpace.sm),
-          TButton.text(cancel, onPressed: () => Navigator.pop(ctx, false)),
-        ]),
-      ),
-    ),
-  );
+    {required String title, required String message, String confirm = 'Confirm', String cancel = 'Cancel', IconData icon = TIcons.help, bool destructive = false}) async {
+  final r = await showTDialog<bool>(context, title: title, message: message, icon: icon, destructive: destructive, actions: (ctx) => [
+        TButton(confirm, variant: destructive ? TButtonVariant.danger : TButtonVariant.primary, onPressed: () => Navigator.pop(ctx, true)),
+        TButton.text(cancel, onPressed: () => Navigator.pop(ctx, false)),
+      ]);
   return r ?? false;
 }
 
-// ============================================================ Success / shake / pulse
+// ============================================================ Success / pulse
 
 /// Micro-interaction: "Success". Circle pops, check draws, a ring of brand
 /// dots bursts outward. Plays once on mount.
@@ -613,46 +692,6 @@ class _SuccessPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SuccessPainter o) => o.t != t;
-}
-
-class ShakeController extends ChangeNotifier {
-  void shake() => notifyListeners();
-}
-
-/// Micro-interaction: "Error". Horizontal damped shake (wrong OTP, invalid code).
-class Shake extends StatefulWidget {
-  const Shake({super.key, required this.controller, required this.child});
-  final ShakeController controller;
-  final Widget child;
-
-  @override
-  State<Shake> createState() => _ShakeState();
-}
-
-class _ShakeState extends State<Shake> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_go);
-  }
-
-  void _go() => _c.forward(from: 0);
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_go);
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _c,
-        child: widget.child,
-        builder: (context, child) => Transform.translate(offset: Offset(sin(_c.value * pi * 6) * 10 * (1 - _c.value), 0), child: child),
-      );
 }
 
 /// Pulsing dot for the "current" step and LIVE badges.

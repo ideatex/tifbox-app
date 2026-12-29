@@ -10,30 +10,35 @@ class KitchenFilterBar extends StatelessWidget {
   final KitchenFilter filter;
   final ValueChanged<KitchenFilter> onChanged;
 
-  static const height = 54.0;
+  static const height = 58.0;
 
   @override
   Widget build(BuildContext context) {
     final f = filter;
     final n = f.activeCount;
-    const chevron = Icon(Icons.expand_more_rounded, size: TIcon.sm, color: TColors.onSurface);
+    final sorted = f.sort != 'Nearest First';
+    final chevron = Icon(TIcons.chevronDown, size: TIcon.sm, color: sorted ? TColors.onPrimary : TColors.onSurface);
     final chips = <Widget>[
       Semantics(
         button: true,
         label: n > 0 ? 'Filter and sort, $n active' : 'Filter and sort',
         excludeSemantics: true,
         onTap: () => _openSheet(context),
-        child: TChip('Filter', selected: false, icon: Icons.tune_rounded, trailing: n > 0 ? CountBadge(n) : null, onTap: () => _openSheet(context)),
+        // The count sits on the corner, so the row does not move for it.
+        child: Stack(clipBehavior: Clip.none, children: [
+          TChip('Filter', selected: false, icon: TIcons.sliders, onTap: () => _openSheet(context)),
+          if (n > 0) Positioned(top: -6, right: -4, child: CountBadge(n)),
+        ]),
       ),
-      TChip(f.sort == 'Nearest First' ? 'Sort' : f.sort, selected: f.sort != 'Nearest First', trailing: chevron, onTap: () async {
+      TChip(f.sort == 'Nearest First' ? 'Sort' : f.sort, selected: sorted, trailing: chevron, onTap: () async {
         final s = await showSortSheet(context, f.sort);
         if (s != null) onChanged(f.copyWith(sort: s));
       }),
-      TChip('Pure Veg', dismissible: true, selected: f.diet == Diet.pureVeg, onTap: () => onChanged(f.diet == Diet.pureVeg ? f.copyWith(clearDiet: true) : f.copyWith(diet: Diet.pureVeg))),
-      TChip('Rated 4.5+', dismissible: true, selected: f.minRating >= 4.5, onTap: () => onChanged(f.copyWith(minRating: f.minRating >= 4.5 ? 0 : 4.5))),
-      TChip('Offers', dismissible: true, selected: f.offersOnly, onTap: () => onChanged(f.copyWith(offersOnly: !f.offersOnly))),
-      for (final s in MealSlot.values)
-        TChip(s.label, dismissible: true, selected: f.slots.contains(s), onTap: () => onChanged(f.copyWith(slots: f.slots.contains(s) ? ({...f.slots}..remove(s)) : {...f.slots, s}))),
+      TChip('Pure Veg', selected: f.diet == Diet.pureVeg, onTap: () => onChanged(f.diet == Diet.pureVeg ? f.copyWith(clearDiet: true) : f.copyWith(diet: Diet.pureVeg))),
+      TChip('Rated 4.5+', selected: f.minRating >= 4.5, onTap: () => onChanged(f.copyWith(minRating: f.minRating >= 4.5 ? 0 : 4.5))),
+      TChip('Offers', selected: f.offersOnly, onTap: () => onChanged(f.copyWith(offersOnly: !f.offersOnly))),
+      for (final s in MealSlot.offered)
+        TChip(s.label, selected: f.slots.contains(s), onTap: () => onChanged(f.copyWith(slots: f.slots.contains(s) ? ({...f.slots}..remove(s)) : {...f.slots, s}))),
     ];
     return SizedBox(
       height: height,
@@ -66,7 +71,10 @@ Future<String?> showSortSheet(BuildContext context, String current) => showTShee
 /// Filter & sort body: groups on the left, their choices on the right. Every
 /// group is one tap away and the sheet never needs a long scroll.
 class FilterSheetBody extends StatefulWidget {
-  const FilterSheetBody(this.initial, {super.key, required this.countMatches});
+  const FilterSheetBody(this.initial, {super.key, required this.countMatches, this.cuisines = const []});
+
+  /// Cuisines the kitchens nearby really serve.
+  final List<String> cuisines;
   final KitchenFilter initial;
   final int Function(KitchenFilter) countMatches;
 
@@ -109,10 +117,10 @@ class _FilterSheetBodyState extends State<FilterSheetBody> {
             for (final d in Diet.values) OptionRow(label: d.label, radio: true, selected: f.diet == d, onTap: () => _set(f.copyWith(diet: d))),
           ],
         3 => [
-            for (final s in MealSlot.values) OptionRow(label: s.label, selected: f.slots.contains(s), onTap: () => _set(f.copyWith(slots: _toggle(f.slots, s)))),
+            for (final s in MealSlot.offered) OptionRow(label: s.label, selected: f.slots.contains(s), onTap: () => _set(f.copyWith(slots: _toggle(f.slots, s)))),
           ],
         4 => [
-            for (final c in const ['South Indian', 'North Indian', 'Maharashtrian', 'Punjabi', 'Mangalorean', 'Continental'])
+            for (final c in widget.cuisines)
               OptionRow(label: c, selected: f.cuisines.contains(c), onTap: () => _set(f.copyWith(cuisines: _toggle(f.cuisines, c)))),
           ],
         _ => [
@@ -127,7 +135,6 @@ class _FilterSheetBodyState extends State<FilterSheetBody> {
       selected: on,
       button: true,
       child: Pressable(
-        scale: 1,
         onTap: () => setState(() => _tab = i),
         child: AnimatedContainer(
           duration: TMotion.stateChange,
@@ -138,7 +145,7 @@ class _FilterSheetBodyState extends State<FilterSheetBody> {
             border: Border(left: BorderSide(color: on ? TColors.primary : Colors.transparent, width: 3)),
           ),
           child: Row(children: [
-            Expanded(child: Text(_tabs[i], style: on ? TText.titleSm : TText.body.muted)),
+            Expanded(child: Text(_tabs[i], style: on ? TText.titleSm.brand : TText.body.muted)),
             if (_active(i)) Container(width: 8, height: 8, decoration: const BoxDecoration(color: TColors.primary, shape: BoxShape.circle)),
           ]),
         ),
@@ -155,11 +162,12 @@ class _FilterSheetBodyState extends State<FilterSheetBody> {
           height: 336,
           child: Container(
             clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(borderRadius: TRadius.card, border: Border.all(color: TColors.hairline)),
+            decoration: BoxDecoration(borderRadius: TRadius.card),
+            foregroundDecoration: BoxDecoration(borderRadius: TRadius.card, border: Border.all(color: TColors.outlineVariant)),
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Container(
                 width: 124,
-                color: TColors.surfaceContainer,
+                color: TColors.canvas,
                 child: SingleChildScrollView(child: Column(children: [for (var i = 0; i < _tabs.length; i++) _tabTile(i)])),
               ),
               Expanded(

@@ -52,14 +52,17 @@ void main() {
   // Responsive: every screen on a small Android phone, a large phone, and the
   // primary artboard at the maximum text scale the app allows (1.3×).
   for (final (label, size, scale) in [
+    ('smallest 320x568', const Size(320, 568), 1.0),
     ('small 360x690', const Size(360, 690), 1.0),
     ('large 430x932', const Size(430, 932), 1.0),
     ('text 1.3x', const Size(390, 844), 1.3),
+    ('small 360x690, text 1.3x', const Size(360, 690), 1.3),
   ]) {
     group(label, () {
       for (final name in devScreenNames) {
         testWidgets(name, (tester) async {
           tester.view.physicalSize = size;
+          tester.view.padding = tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
           tester.view.devicePixelRatio = 1;
           tester.platformDispatcher.textScaleFactorTestValue = scale;
           addTearDown(tester.view.reset);

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../icons.dart';
 import '../tokens.dart';
 
 /// Slide-to-confirm for irreversible partner actions (pickup, COD collected).
 /// Prevents accidental taps while riding. Snaps back if released early.
 /// Accessibility: double-tap (semantic tap) also confirms.
 class SlideToConfirm extends StatefulWidget {
-  const SlideToConfirm({super.key, required this.label, required this.onConfirmed, this.color = TColors.primary, this.icon = Icons.arrow_forward_rounded, this.enabled = true});
+  const SlideToConfirm({super.key, required this.label, required this.onConfirmed, this.color = TColors.primary, this.icon = TIcons.arrowRight, this.enabled = true});
   final String label;
   final VoidCallback onConfirmed;
   final Color color;
@@ -79,7 +80,7 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.label, style: TText.labelLg.tint(widget.color)))),
                     const SizedBox(width: TSpace.sm),
-                    Icon(Icons.keyboard_double_arrow_right_rounded, color: widget.color.withValues(alpha: .6)),
+                    Icon(TIcons.chevronsRight, color: widget.color.withValues(alpha: .6)),
                   ]),
                 ),
               )),
@@ -102,7 +103,7 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
                     width: knob,
                     height: knob,
                     decoration: BoxDecoration(color: _done ? Colors.white : widget.color, shape: BoxShape.circle),
-                    child: Icon(_done ? Icons.check_rounded : widget.icon, color: _done ? widget.color : Colors.white),
+                    child: Icon(_done ? TIcons.check : widget.icon, color: _done ? widget.color : Colors.white),
                   ),
                 ),
               ),

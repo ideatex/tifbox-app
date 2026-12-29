@@ -1,26 +1,22 @@
 import 'package:flutter/material.dart';
 
+import '../icons.dart';
 import '../tokens.dart';
 import 'badges.dart';
 import 'layout.dart';
 import 'pressable.dart';
 
-/// The one radio mark. Filled dot when selected; dimmed when disabled.
+/// The one "chosen" mark: an ink ring that fills coral with a tick.
 class TRadioMark extends StatelessWidget {
-  const TRadioMark(this.selected, {super.key, this.enabled = true});
+  const TRadioMark(this.selected, {super.key, this.enabled = true, this.onColor = false});
   final bool selected;
   final bool enabled;
 
+  /// White version for the coral gradient and photos.
+  final bool onColor;
+
   @override
-  Widget build(BuildContext context) => AnimatedSwitcher(
-        duration: TMotion.of(context, TMotion.stateChange),
-        child: Icon(
-          selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
-          key: ValueKey(selected),
-          size: TIcon.lg,
-          color: !enabled ? TColors.outlineVariant : selected ? TColors.primary : TColors.outline,
-        ),
-      );
+  Widget build(BuildContext context) => _Mark(selected: selected, enabled: enabled, onColor: onColor, shape: BoxShape.circle);
 }
 
 /// The one checkbox mark, drawn to match [TRadioMark].
@@ -30,15 +26,37 @@ class TCheckMark extends StatelessWidget {
   final bool enabled;
 
   @override
-  Widget build(BuildContext context) => AnimatedSwitcher(
-        duration: TMotion.of(context, TMotion.stateChange),
-        child: Icon(
-          selected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
-          key: ValueKey(selected),
-          size: TIcon.lg,
-          color: !enabled ? TColors.outlineVariant : selected ? TColors.primary : TColors.outline,
-        ),
-      );
+  Widget build(BuildContext context) => _Mark(selected: selected, enabled: enabled, shape: BoxShape.rectangle);
+}
+
+class _Mark extends StatelessWidget {
+  const _Mark({required this.selected, required this.enabled, required this.shape, this.onColor = false});
+  final bool selected;
+  final bool enabled;
+  final bool onColor;
+  final BoxShape shape;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = onColor ? Colors.white : TColors.primary;
+    return AnimatedContainer(
+      duration: TMotion.of(context, TMotion.surfaceExit),
+      curve: TMotion.stateCurve,
+      width: 24,
+      height: 24,
+      decoration: BoxDecoration(
+        color: selected ? (enabled ? fill : TColors.onDisabled) : Colors.transparent,
+        shape: shape,
+        borderRadius: shape == BoxShape.circle ? null : BorderRadius.circular(8),
+        border: Border.all(color: !enabled ? TColors.outlineVariant : selected || onColor ? fill : TColors.onSurface, width: 2),
+      ),
+      child: AnimatedOpacity(
+        opacity: selected ? 1 : 0,
+        duration: TMotion.of(context, TMotion.surfaceExit),
+        child: Icon(TIcons.check, size: TIcon.xs, color: onColor ? TColors.primary : Colors.white),
+      ),
+    );
+  }
 }
 
 /// A 48 dp radio or checkbox row for filter and sort sheets.
@@ -55,7 +73,6 @@ class OptionRow extends StatelessWidget {
         inMutuallyExclusiveGroup: radio,
         child: Pressable(
           onTap: onTap,
-          scale: .99,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: TSpace.minTouch),
             child: Row(children: [
@@ -87,7 +104,6 @@ class TCheckTile extends StatelessWidget {
         enabled: onChanged != null,
         child: Pressable(
           onTap: onChanged == null ? null : () => onChanged!(!value),
-          scale: .99,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: TSpace.minTouch),
             child: Row(children: [
@@ -130,8 +146,8 @@ class TSwitchTile extends StatelessWidget {
       );
 }
 
-/// A card you choose from a set: address, plan, payment method. Selected is
-/// always the same three signals: terracotta border, faint tint, filled radio.
+/// A card you choose from a set: address, slot, payment method. Selected is
+/// always the same: coral border, filled icon well and tick.
 class TSelectCard extends StatelessWidget {
   const TSelectCard({super.key, required this.selected, required this.icon, required this.child, this.onTap, this.trailing, this.enabled = true, this.alignTop = false});
   final bool selected;
@@ -140,7 +156,7 @@ class TSelectCard extends StatelessWidget {
   final VoidCallback? onTap;
   final Widget? trailing;
 
-  /// False dims the card but keeps it tappable, so [onTap] can explain why.
+  /// False fades the card but keeps it tappable, so [onTap] can explain why.
   final bool enabled;
   final bool alignTop;
 
@@ -151,18 +167,13 @@ class TSelectCard extends StatelessWidget {
         child: TCard(
           onTap: onTap,
           border: selected ? TColors.primary : null,
-          color: selected ? TColors.primaryTint : null,
-          child: Opacity(
-            opacity: enabled ? 1 : TOpacity.disabled,
-            child: Row(crossAxisAlignment: alignTop ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
-              IconWell(icon, background: selected ? TColors.secondaryContainer : TColors.surfaceContainer),
-              const SizedBox(width: TSpace.md),
-              Expanded(child: child),
-              if (trailing != null) ...[const SizedBox(width: TSpace.sm), trailing!],
-              const SizedBox(width: TSpace.sm),
-              TRadioMark(selected, enabled: enabled),
-            ]),
-          ),
+          child: Row(crossAxisAlignment: alignTop ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
+            Opacity(opacity: enabled ? 1 : TOpacity.disabled, child: IconWell(icon, size: 48, color: selected ? TColors.onPrimary : TColors.primary, background: selected ? TColors.primary : TColors.secondaryContainer)),
+            const SizedBox(width: TSpace.md + 2),
+            Expanded(child: Opacity(opacity: enabled ? 1 : TOpacity.disabled, child: child)),
+            const SizedBox(width: TSpace.sm),
+            trailing ?? TRadioMark(selected, enabled: enabled),
+          ]),
         ),
       );
 }
@@ -170,7 +181,7 @@ class TSelectCard extends StatelessWidget {
 /// Inline message inside a page: a tip, a reminder, a result. Snackbars are
 /// for things that just happened; this is for things that stay true.
 class TNotice extends StatelessWidget {
-  const TNotice(this.text, {super.key, this.title, this.icon = Icons.info_rounded, this.tone = Tone.neutral});
+  const TNotice(this.text, {super.key, this.title, this.icon = TIcons.info, this.tone = Tone.neutral});
   final String text;
   final String? title;
   final IconData icon;
@@ -178,19 +189,24 @@ class TNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tip = tone == Tone.neutral;
     final (bg, fg) = toneColors(tone);
-    final accent = tone == Tone.neutral ? TColors.primary : fg;
-    return TCard(
-      color: bg,
-      shadow: false,
-      padding: const EdgeInsets.all(TSpace.md),
-      child: Row(children: [
+    final accent = tip ? TColors.primary : fg;
+    return Container(
+      padding: const EdgeInsets.all(TSpace.lg),
+      decoration: BoxDecoration(
+        color: tip ? null : bg,
+        gradient: tip ? TColors.tipGradient : null,
+        borderRadius: BorderRadius.circular(TRadius.md),
+        border: tip ? null : Border.all(color: fg.withValues(alpha: .35)),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(icon, size: TIcon.md, color: accent),
-        const SizedBox(width: TSpace.sm),
+        const SizedBox(width: TSpace.md),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (title != null) Text(title!, style: TText.titleSm.tint(accent)),
-            Text(text, style: TText.bodySm.tint(title == null ? fg : TColors.onSurface)),
+            if (title != null) Text(title!, style: TText.titleSm.tint(tip ? TColors.onSurface : accent)),
+            Text(text, style: TText.bodySm.tint(TColors.onSurface)),
           ]),
         ),
       ]),
@@ -212,7 +228,7 @@ class TProgressLine extends StatelessWidget {
           tween: Tween(begin: 0, end: value),
           duration: TMotion.of(context, TMotion.emphasis),
           curve: TMotion.enterCurve,
-          builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 6, color: color, backgroundColor: track),
+          builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 8, color: color, backgroundColor: track),
         ),
       );
 }

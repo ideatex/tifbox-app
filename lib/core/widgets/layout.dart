@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../icons.dart';
 import '../tokens.dart';
 import 'buttons.dart';
 import 'pressable.dart';
 
-/// Top app bar: circular back button, title (+ optional subtitle), actions.
+/// Top bar. Inner screens: round back button, centred title. Tabs ([large]):
+/// a big left-aligned title with an optional line under it.
 class TAppBar extends StatelessWidget implements PreferredSizeWidget {
-  const TAppBar({super.key, this.title, this.subtitle, this.actions, this.showBack = true, this.onBack, this.large = false, this.background});
+  const TAppBar({super.key, this.title, this.subtitle, this.actions, this.showBack = true, this.onBack, this.large = false, this.background, this.backTooltip = 'Back'});
   final String? title;
   final String? subtitle;
   final List<Widget>? actions;
@@ -14,49 +16,59 @@ class TAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback? onBack;
   final bool large;
   final Color? background;
+  final String backTooltip;
 
   @override
-  Size get preferredSize => Size.fromHeight(large ? 72 : 64);
+  Size get preferredSize => Size.fromHeight(large ? (subtitle == null ? 72 : 88) : 64);
 
   @override
   Widget build(BuildContext context) {
-    final canPop = Navigator.of(context).canPop();
+    final back = showBack && (onBack != null || Navigator.of(context).canPop());
     return AppBar(
       toolbarHeight: preferredSize.height,
       automaticallyImplyLeading: false,
       backgroundColor: background,
-      titleSpacing: showBack && canPop ? TSpace.sm : TSpace.page,
+      centerTitle: !large,
+      titleSpacing: large ? TSpace.page : TSpace.sm,
       // Exactly the button: wider and the toolbar would centre it off-margin.
-      leadingWidth: TSpace.lg + TSpace.minTouch,
-      leading: showBack && canPop
+      leadingWidth: TSpace.page + TSpace.minTouch,
+      leading: back
           ? Padding(
-              padding: const EdgeInsets.only(left: TSpace.lg),
-              child: TIconButton(Icons.arrow_back_rounded, tooltip: 'Back', onPressed: onBack ?? () => Navigator.maybePop(context)),
+              padding: const EdgeInsets.only(left: TSpace.page),
+              child: TIconButton(TIcons.back, tooltip: backTooltip, edge: TButtonEdge.start, onPressed: onBack ?? () => Navigator.maybePop(context)),
             )
           : null,
       title: title == null
           ? null
-          : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(title!, style: large ? TText.headlineLg : TText.headlineSm, overflow: TextOverflow.ellipsis),
-              if (subtitle != null) Text(subtitle!, style: TText.bodySm.muted, overflow: TextOverflow.ellipsis),
+          : Column(crossAxisAlignment: large ? CrossAxisAlignment.start : CrossAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+              // A long tab title shrinks a little on a narrow phone instead of being cut.
+              if (large) FittedBox(fit: BoxFit.scaleDown, child: Text(title!, style: TText.display, maxLines: 1)) else Text(title!, style: TText.headlineSm, maxLines: 1, overflow: TextOverflow.ellipsis),
+              if (subtitle != null) Text(subtitle!, style: large ? TText.body.muted : TText.bodySm.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
             ]),
-      // 16 here + 4 inside every button = the 20 dp page margin.
-      actions: [...?actions, const SizedBox(width: TSpace.lg)],
+      // A round button's tap area is 3 wider than its circle on each side.
+      actions: [...?actions, SizedBox(width: actions?.lastOrNull is TIconButton ? TSpace.page - 3 : TSpace.page)],
     );
   }
 }
 
-/// Section header: Radio Canada Big title + terracotta "View all" link.
+/// Page section label ("TOP RATED NEAR YOU") with an optional link.
 ///
-/// Carries its own 12 dp above and [gap] below, and is always at least 48
+/// Carries its own space above and [gap] below, and is always at least 48
 /// tall, so a section with a link and one without keep the same rhythm. Put
-/// [TSpace.lg] before it (16 + 12 = the 28 dp section gap) and nothing after.
+/// [TSpace.lg] before it and nothing after.
 class SectionHeader extends StatelessWidget {
-  const SectionHeader(this.title, {super.key, this.action, this.onAction, this.subtitle, this.gap = TSpace.md, this.padding = const EdgeInsets.symmetric(horizontal: TSpace.page)});
+  const SectionHeader(this.title, {super.key, this.action, this.onAction, this.trailing, this.subtitle, this.gap = TSpace.md, this.padding = const EdgeInsets.symmetric(horizontal: TSpace.page)});
+
+  /// The same label inside a page that already has its margins.
+  const SectionHeader.flush(this.title, {super.key, this.action, this.onAction, this.trailing, this.subtitle, this.gap = TSpace.md}) : padding = EdgeInsets.zero;
+
   final String title;
   final String? subtitle;
   final String? action;
   final VoidCallback? onAction;
+
+  /// Right-hand status, such as "1/2 selected".
+  final Widget? trailing;
   final EdgeInsets padding;
   final double gap;
 
@@ -69,17 +81,35 @@ class SectionHeader extends StatelessWidget {
               constraints: BoxConstraints(minHeight: subtitle == null ? TSpace.xl + gap + TSpace.md : 0),
               padding: EdgeInsets.only(top: TSpace.md, bottom: gap),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Semantics(header: true, child: Text(title, style: TText.sectionTitle)),
+                Semantics(header: true, child: Text(title.toUpperCase(), semanticsLabel: title, style: TText.overline.muted)),
                 if (subtitle != null) Text(subtitle!, style: TText.bodySm.muted),
               ]),
             ),
           ),
           if (action != null) TButton.text(action!, edge: TButtonEdge.end, onPressed: onAction),
+          ?trailing,
         ]),
       );
 }
 
-/// White card with web radius + shadow. Tappable cards get press feedback.
+/// Content arriving on a page that is not loaded through [AsyncView]: a short
+/// fade in place. Never use it on list items, which are built again on every
+/// scroll and would fade again.
+class Reveal extends StatelessWidget {
+  const Reveal({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: TMotion.of(context, TMotion.surfaceEnter),
+        curve: TMotion.stateCurve,
+        builder: (_, v, c) => Opacity(opacity: v, child: c),
+        child: child,
+      );
+}
+
+/// White rounded card with a hairline edge. Tappable cards get press feedback.
 class TCard extends StatelessWidget {
   const TCard({super.key, required this.child, this.onTap, this.padding = const EdgeInsets.all(TSpace.lg), this.color, this.border, this.shadow = true, this.radius, this.gradient, this.clip = false});
   final Widget child;
@@ -102,21 +132,26 @@ class TCard extends StatelessWidget {
         color: gradient == null ? (color ?? TColors.surface) : null,
         gradient: gradient,
         borderRadius: BorderRadius.circular(radius ?? TRadius.lg),
-        border: border != null
-            ? Border.all(color: border!, width: 1.4)
-            : (gradient == null && (color == null || color == TColors.surface) ? Border.all(color: TColors.hairline) : null),
+        border: gradient == null && (color == null || color == TColors.surface) ? Border.all(color: TColors.hairline) : null,
         boxShadow: shadow ? TShadow.soft : null,
+      ),
+      // Painted over the card, never laid out: choosing a card must not move
+      // what is in it or below it.
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius ?? TRadius.lg),
+        border: Border.all(color: border ?? Colors.transparent, width: 2, strokeAlign: BorderSide.strokeAlignOutside),
       ),
       // Lets ListTiles / InkWells inside a card paint their ripple on the card.
       child: Material(type: MaterialType.transparency, child: child),
     );
-    return onTap == null ? card : Pressable(onTap: onTap, scale: .985, focusRadius: radius ?? TRadius.lg, child: card);
+    return onTap == null ? card : Pressable(onTap: onTap, focusRadius: radius ?? TRadius.lg, child: card);
   }
 }
 
-/// Espresso radial-gradient hero card (promo banner, live status, success).
-class EspressoCard extends StatelessWidget {
-  const EspressoCard({super.key, required this.child, this.padding = const EdgeInsets.all(TSpace.lg), this.onTap});
+/// Coral gradient card for the one thing that matters most on a screen: the
+/// trial, a live delivery, the plan in use.
+class HeroCard extends StatelessWidget {
+  const HeroCard({super.key, required this.child, this.padding = const EdgeInsets.all(TSpace.lg), this.onTap});
   final Widget child;
   final EdgeInsets padding;
   final VoidCallback? onTap;
@@ -125,16 +160,16 @@ class EspressoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = Container(
       padding: padding,
-      decoration: BoxDecoration(gradient: TColors.espressoGradient, borderRadius: BorderRadius.circular(TRadius.lg), boxShadow: TShadow.soft),
+      decoration: BoxDecoration(gradient: TColors.brandGradient, borderRadius: BorderRadius.circular(TRadius.lg)),
       child: DefaultTextStyle.merge(style: const TextStyle(color: Colors.white), child: child),
     );
-    return onTap == null ? c : Pressable(onTap: onTap, scale: .985, focusRadius: TRadius.lg, child: c);
+    return onTap == null ? c : Pressable(onTap: onTap, focusRadius: TRadius.lg, child: c);
   }
 }
 
 /// Icon in a tinted circle well (list rows, slot tiles, notifications).
 class IconWell extends StatelessWidget {
-  const IconWell(this.icon, {super.key, this.size = 40, this.color = TColors.primary, this.background = TColors.surfaceContainer, this.square = false});
+  const IconWell(this.icon, {super.key, this.size = 42, this.color = TColors.primary, this.background = TColors.secondaryContainer, this.square = false});
   final IconData icon;
   final double size;
   final Color color;
@@ -145,7 +180,7 @@ class IconWell extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(color: background, shape: square ? BoxShape.rectangle : BoxShape.circle, borderRadius: square ? BorderRadius.circular(TRadius.md) : null),
+        decoration: BoxDecoration(color: background, shape: square ? BoxShape.rectangle : BoxShape.circle, borderRadius: square ? BorderRadius.circular(TRadius.sm + TSpace.xxs) : null),
         child: Icon(icon, color: color, size: size >= 56 ? TIcon.xl : TIcon.md),
       );
 }
@@ -180,7 +215,7 @@ class TListTile extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: inset ? TSpace.lg : 0, vertical: TSpace.md),
             child: Row(children: [
               if (icon != null) ...[
-                IconWell(icon!, square: true, color: danger ? TColors.error : TColors.primary, background: danger ? TColors.errorContainer : TColors.surfaceContainer),
+                IconWell(icon!, square: true, color: danger ? TColors.error : TColors.primary, background: danger ? TColors.errorContainer : TColors.secondaryContainer),
                 const SizedBox(width: TSpace.md),
               ],
               Expanded(
@@ -190,7 +225,7 @@ class TListTile extends StatelessWidget {
                 ]),
               ),
               if (value != null) ...[const SizedBox(width: TSpace.sm), Text(value!, style: TText.bodySm.muted)],
-              trailing ?? (onTap != null ? const Icon(Icons.chevron_right_rounded, color: TColors.outline) : const SizedBox()),
+              trailing ?? (onTap != null ? const Icon(TIcons.chevronRight, size: TIcon.md, color: TColors.outline) : const SizedBox()),
             ]),
           ),
         ),
@@ -285,13 +320,13 @@ class _ExpandableCardState extends State<ExpandableCard> {
         turns: _open ? .5 : 0,
         duration: TMotion.surfaceEnter,
         curve: TMotion.enterCurve,
-        child: Icon(Icons.expand_more_rounded, size: size, color: color),
+        child: Icon(TIcons.chevronDown, size: size, color: color),
       );
 
   @override
   Widget build(BuildContext context) => TCard(
         padding: EdgeInsets.zero,
-        border: _open ? TColors.secondaryContainer : null,
+        border: null,
         child: Column(children: [
           Semantics(
             button: true,
@@ -323,9 +358,7 @@ class _ExpandableCardState extends State<ExpandableCard> {
       );
 }
 
-/// Docked bottom navigation: white, edge to edge, with a terracotta bar that
-/// slides along the top edge to the active tab. Docked (not floating) so the
-/// cart bar can stack directly on it and no content hides behind.
+/// One tab of the docked bottom navigation.
 class TNavItem {
   const TNavItem(this.icon, this.activeIcon, this.label, {this.badge = 0});
   final IconData icon;
@@ -341,65 +374,53 @@ class TBottomNav extends StatelessWidget {
   final ValueChanged<int> onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(color: TColors.surface, border: Border(top: BorderSide(color: TColors.hairline)), boxShadow: TShadow.up),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 62,
-          child: Stack(children: [
-            AnimatedAlign(
-              duration: TMotion.of(context, TMotion.surfaceEnter),
-              curve: TMotion.enterCurve,
-              alignment: Alignment(items.length < 2 ? 0 : -1 + 2 * index / (items.length - 1), -1),
-              child: FractionallySizedBox(
-                widthFactor: 1 / items.length,
-                child: Center(
-                  heightFactor: 1,
-                  child: Container(width: 36, height: 3, decoration: const BoxDecoration(color: TColors.primary, borderRadius: BorderRadius.vertical(bottom: Radius.circular(TRadius.sm)))),
+  Widget build(BuildContext context) => Container(
+        decoration: const BoxDecoration(color: TColors.surface, boxShadow: TShadow.up),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 70,
+            child: Row(children: [for (var i = 0; i < items.length; i++) Expanded(child: _tab(context, i))]),
+          ),
+        ),
+      );
+
+  Widget _tab(BuildContext context, int i) {
+    final it = items[i], on = i == index;
+    final fg = on ? TColors.primary : TColors.onSurfaceVariant;
+    return Semantics(
+      selected: on,
+      button: true,
+      label: it.badge > 0 ? '${it.label}, ${it.badge} new' : it.label,
+      child: Pressable(
+        onTap: () => onTap(i),
+        child: ExcludeSemantics(
+          child: SizedBox.expand(
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+                // The blush pill fades in behind the chosen icon. It always
+                // takes its full width, so icon and badge stay put.
+                AnimatedContainer(
+                  duration: TMotion.of(context, TMotion.surfaceExit),
+                  width: 54,
+                  height: 32,
+                  decoration: BoxDecoration(color: on ? TColors.secondaryContainer : TColors.surface, borderRadius: TRadius.pill),
                 ),
-              ),
-            ),
-            Row(
-              children: List.generate(items.length, (i) {
-                final it = items[i];
-                final on = i == index;
-                final fg = on ? TColors.primary : TColors.onSurfaceVariant;
-                return Expanded(
-                  child: Semantics(
-                    selected: on,
-                    button: true,
-                    label: it.badge > 0 ? '${it.label}, ${it.badge} new' : it.label,
-                    child: Pressable(
-                      onTap: () => onTap(i),
-                      scale: .92,
-                      child: ExcludeSemantics(
-                        child: SizedBox.expand(
-                          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Stack(clipBehavior: Clip.none, children: [
-                              Icon(on ? it.activeIcon : it.icon, size: TIcon.lg, color: fg),
-                              if (it.badge > 0) Positioned(left: 13, top: -6, child: CountBadge(it.badge)),
-                            ]),
-                            const SizedBox(height: TSpace.xs),
-                            Text(it.label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: (on ? TText.caption.strong : TText.caption).tint(fg)),
-                          ]),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ]),
+                Icon(on ? it.activeIcon : it.icon, size: TIcon.lg, color: fg),
+                if (it.badge > 0) Positioned(right: 4, top: -4, child: CountBadge(it.badge)),
+              ]),
+              const SizedBox(height: TSpace.xs),
+              Text(it.label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: TText.caption.medium.tint(fg)),
+            ]),
+          ),
         ),
       ),
     );
   }
 }
 
-/// Segmented control with a sliding terracotta thumb ("Active | Past",
-/// "Menu | Reviews | About"). Keeps a 44px touch height.
+/// Segmented control with a sliding coral thumb ("Active | Past",
+/// "Meals | Reviews | About"). Keeps a 44px touch height.
 class TSegmented extends StatelessWidget {
   const TSegmented({super.key, required this.labels, required this.index, required this.onChanged, this.badges, this.tonal = false, this.enabled});
   final List<String> labels;
@@ -417,9 +438,9 @@ class TSegmented extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 46,
+      height: 52,
       padding: const EdgeInsets.all(TSpace.xs),
-      decoration: BoxDecoration(color: tonal ? TColors.surface : TColors.surfaceContainer, borderRadius: TRadius.pill, border: tonal ? Border.all(color: TColors.outlineVariant) : null),
+      decoration: BoxDecoration(color: TColors.surface, borderRadius: BorderRadius.circular(TRadius.md), border: Border.all(color: TColors.hairline)),
       child: LayoutBuilder(builder: (context, c) {
         final w = c.maxWidth / labels.length;
         return Stack(children: [
@@ -430,7 +451,7 @@ class TSegmented extends StatelessWidget {
             top: 0,
             bottom: 0,
             width: w,
-            child: Container(decoration: BoxDecoration(color: tonal ? TColors.secondaryContainer : TColors.primary, borderRadius: TRadius.pill)),
+            child: Container(decoration: BoxDecoration(color: tonal ? TColors.secondaryContainer : TColors.primary, borderRadius: BorderRadius.circular(TRadius.md - TSpace.xs))),
           ),
           Row(
             children: List.generate(labels.length, (i) {
@@ -443,7 +464,6 @@ class TSegmented extends StatelessWidget {
                   selected: on,
                   enabled: can,
                   child: Pressable(
-                    scale: 1,
                     focusRadius: TRadius.full,
                     onTap: can ? () => onChanged(i) : null,
                     child: Center(
@@ -475,7 +495,7 @@ class TSegmented extends StatelessWidget {
   }
 }
 
-/// Small step indicator "Step 1 of 2" bar used in onboarding/checkout.
+/// Small step indicator "Step 1 of 2" bar used in the partner app.
 class StepProgress extends StatelessWidget {
   const StepProgress({super.key, required this.step, required this.total, this.labels});
   final int step; // 1-based

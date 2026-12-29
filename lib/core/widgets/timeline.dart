@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../icons.dart';
 import '../tokens.dart';
 import 'feedback.dart';
 
@@ -15,7 +16,7 @@ class TimelineStep {
 }
 
 /// Vertical status timeline (order tracking). Done steps are green checks
-/// joined by a solid line, the current step pulses in terracotta, pending
+/// joined by a solid line, the current step pulses in coral, pending
 /// steps are hollow with a dashed connector. Timestamps use the mono font.
 class TrackingTimeline extends StatelessWidget {
   const TrackingTimeline({super.key, required this.steps});
@@ -95,7 +96,7 @@ class _Node extends StatelessWidget {
           width: 26,
           height: 26,
           decoration: const BoxDecoration(color: TColors.success, shape: BoxShape.circle),
-          child: const Icon(Icons.check_rounded, size: TIcon.sm, color: Colors.white),
+          child: const Icon(TIcons.check, size: TIcon.sm, color: Colors.white),
         );
       case TStepState.current:
         return SizedBox(
@@ -107,7 +108,7 @@ class _Node extends StatelessWidget {
               width: 28,
               height: 28,
               decoration: const BoxDecoration(color: TColors.primary, shape: BoxShape.circle),
-              child: Icon(s.icon ?? Icons.more_horiz_rounded, size: TIcon.sm, color: Colors.white),
+              child: Icon(s.icon ?? TIcons.more, size: TIcon.sm, color: Colors.white),
             ),
           ]),
         );
@@ -123,10 +124,11 @@ class _Node extends StatelessWidget {
 
 /// Compact segmented progress (8 segments) for order cards.
 class SegmentProgress extends StatelessWidget {
-  const SegmentProgress({super.key, required this.done, required this.total, this.color = TColors.success});
+  const SegmentProgress({super.key, required this.done, required this.total, this.color = TColors.success, this.track = TColors.surfaceHigh});
   final int done;
   final int total;
   final Color color;
+  final Color track;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -139,7 +141,7 @@ class SegmentProgress extends StatelessWidget {
                   builder: (context, v, _) => Container(
                     height: 5,
                     margin: EdgeInsets.only(right: i == total - 1 ? 0 : TSpace.xxs),
-                    decoration: BoxDecoration(color: Color.lerp(TColors.surfaceHigh, color, v), borderRadius: TRadius.pill),
+                    decoration: BoxDecoration(color: Color.lerp(track, color, v), borderRadius: TRadius.pill),
                   ),
                 ),
               )),

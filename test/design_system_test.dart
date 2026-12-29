@@ -29,14 +29,13 @@ void main() {
         });
 
     const tokens = 'core/tokens.dart';
-    // media.dart draws the food illustration; its curry colours are artwork.
-    ban('colours come from TColors', RegExp(r'\bColor\(0x|\bColors\.(?!white\b|transparent\b)[a-z]\w*'), allowed: [tokens, 'core/widgets/media.dart']);
-    ban('text comes from TText', RegExp(r'\b(fontSize|fontWeight|fontFamily):'), allowed: [tokens, 'core/widgets/media.dart']);
+    ban('colours come from TColors', RegExp(r'\bColor\(0x|\bColors\.(?!white\b|transparent\b)[a-z]\w*'), allowed: [tokens]);
+    ban('text comes from TText', RegExp(r'\b(fontSize|fontWeight|fontFamily):'), allowed: [tokens, 'core/icons.dart', 'core/widgets/media.dart']);
     ban('corners come from TRadius', RegExp(r'[Rr]adius\.circular\(\d|circular\(\d'), allowed: ['core/']);
     ban('shadows come from TShadow', RegExp(r'BoxShadow\('), allowed: [tokens]);
     ban('gaps come from TSpace', RegExp(r'SizedBox\((width|height): \d+(\.\d+)?\)'));
     ban('icon sizes come from TIcon', RegExp(r'\bIcon\([^\n]*\bsize: \d'));
-    ban('icons are the rounded set', RegExp(r'Icons\.(?!\w*(_rounded|_outlined)\b)\w+'));
+    ban('icons are the TIFBOX line set, TIcons', RegExp(r'\b(Icons|CupertinoIcons)\.\w+'), allowed: ['core/icons.dart']);
     ban('Material controls are wrapped once, in core',
         RegExp(r'\b(ElevatedButton|FilledButton|OutlinedButton|TextButton|FloatingActionButton|ChoiceChip|FilterChip|Checkbox|CheckboxListTile|SwitchListTile|Radio|RadioListTile|TextField|TextFormField|AlertDialog|SnackBar|CircularProgressIndicator|LinearProgressIndicator|showDialog|showModalBottomSheet)(<\w+>)?\('),
         allowed: ['core/']);
@@ -81,7 +80,7 @@ void main() {
       ]));
       expect(find.text('Ten digits'), findsOneWidget);
       expect(find.text('Too short'), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+      expect(find.byIcon(TIcons.checkCircle), findsOneWidget);
       expect(t.widget<TextField>(find.byType(TextField).last).enabled, isFalse);
     });
 

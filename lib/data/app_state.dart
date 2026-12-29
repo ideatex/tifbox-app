@@ -1,22 +1,36 @@
-import 'dart:math';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' show min;
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
 import '../core/errors.dart';
+import '../core/validate.dart';
+import 'journey.dart';
+import 'local_store.dart';
 import 'mock_data.dart';
+import 'models.dart';
+import 'otp.dart';
+import 'places.dart';
+import 'recent.dart';
 
 export '../core/errors.dart';
-import 'models.dart';
+export 'journey.dart';
 
 /// Lets designers and QA preview every screen's loading, empty and error
 /// states (Settings → Preview screen states, and the Design System gallery).
 enum DemoScenario { normal, slow, empty, error }
 
-/// Mock API. Every call goes through [_call] so the scenario switch applies to
-/// the whole app. Swap this class for the real HTTP client.
+/// Everything the customer app asks of its backend. This class answers from
+/// built-in demo data and is used by tests and previews; `LiveApi` overrides
+/// it with Supabase.
 class Api {
   Api(this.state);
   final AppState state;
+
+  bool get isLive => false;
+  String? get userId => state.loggedIn ? 'demo' : null;
 
   Future<T> _call<T>(T Function() data, {T Function()? empty}) async {
     final s = state.scenario;
@@ -28,34 +42,152 @@ class Api {
     return data();
   }
 
+  // ---- Session
+
+  /// Connects and restores a saved sign-in. Returns whether someone is
+  /// signed in.
+  Future<bool> restoreSession() async => state.loggedIn;
+
+  /// Loads the signed-in customer's profile, addresses, orders and plans.
+  Future<void> loadAccount() async {}
+
+  /// Sends a code by SMS. A number without an account gets one.
+  Future<void> sendOtp(String phone) => _call(() {});
+  Future<void> verifyOtp(String phone, String code) => _call(() {
+        if (code != demoOtp) throw const ApiException('That code is not right. Check it and try again.', kind: ApiFailure.rejected, code: 'BAD_CODE');
+        final d = mobileDigits(phone)!;
+        state
+          ..userName = _demoNames[d] ?? ''
+          ..email = d == _demoPhone ? state.email : ''
+          ..phone = mobileText(d);
+      });
+
+  /// Demo accounts: only this number is known at first.
+  static const _demoPhone = '9876543210';
+  final _demoNames = {_demoPhone: 'Aarav Sharma'};
+  Future<void> saveProfile({String? name, String? email, String? phone}) => _call(() {
+        if (name != null) _demoNames[mobileDigits(state.phone) ?? ''] = name;
+      });
+
+  Future<void> signOut() async {}
+
+  /// Forgets kitchens kept by the backend itself.
+  void forget() {}
+
+  /// Kitchens already loaded for the current address, for instant counts.
+  List<Kitchen> get nearbyNow => kitchens.where((k) => k.distanceKm <= state.radiusKm).toList();
+
+  // ---- Kitchens, meals and plans
+
   Future<List<Kitchen>> nearbyKitchens({KitchenFilter? filter}) => _call(() {
         final f = filter ?? const KitchenFilter();
         return f.apply(kitchens.where((k) => k.distanceKm <= state.radiusKm).toList());
       }, empty: () => []);
 
   Future<Kitchen> kitchen(String id) => _call(() => kitchenById(id));
+  Future<List<MealCategory>> mealCategories(Kitchen k) => _call(() => demoCategories(k), empty: () => []);
+  Future<List<PlanQuote>> planQuotes(Kitchen k, ThaliType type) => _call(() => demoPlans(k, type), empty: () => []);
+  Future<BookingRules> bookingRules() async => state.demoRules;
+
+  /// The kitchen's own cut-offs, delivery days and closed days.
+  Future<KitchenRules> kitchenRules(Kitchen k) async => state.demoKitchenRules[k.id] ?? const KitchenRules(upi: true);
+
+  /// The kitchens that deliver this meal of this plan to [a], nearest first.
+  Future<List<DeliveryKitchen>> deliveryKitchens(Address a, MealSlot slot, MealCategory c, PlanQuote p, {DateTime? start}) => _call(() {
+        final reach = state.demoReach[a.id];
+        return [
+          for (final k in kitchens)
+            if (k.available && k.slots.contains(slot) && k.meals.any((m) => m.type == c.type) && (reach == null || reach.contains(k.id)))
+              () {
+                final rules = state.demoRules.of(state.demoKitchenRules[k.id] ?? const KitchenRules());
+                return DeliveryKitchen(
+                  kitchen: k, meal: k.meals.firstWhere((m) => m.type == c.type).name, types: [for (final t in ThaliType.values) if (k.meals.any((m) => m.type == t)) t], //
+                  next: rules.nextDay({slot}), onStart: start == null || rules.isOpen(slot, start, rules.now),
+                );
+              }(),
+        ];
+      });
   Future<List<Review>> reviewsFor(String id) => _call(() => reviews, empty: () => []);
+
+  Future<List<Object>> search(String q) => _call(() => searchIn(kitchens, q), empty: () => []);
+
+  static List<Object> searchIn(List<Kitchen> all, String q) {
+    final ql = q.toLowerCase().trim();
+    if (ql.isEmpty) return <Object>[];
+    final out = <Object>[];
+    for (final k in all) {
+      if (k.name.toLowerCase().contains(ql) || k.cuisine.toLowerCase().contains(ql)) out.add(k);
+      for (final m in k.meals) {
+        if (m.name.toLowerCase().contains(ql) || m.description.toLowerCase().contains(ql)) out.add((k, m));
+      }
+    }
+    return out;
+  }
+
+  // ---- Orders
+
+  /// Places the order in [state]'s journey under [requestId]. Sending the
+  /// same id again returns the first order.
+  Future<PlacedOrder> placeOrder(String requestId) => _call(() {
+        final seen = state.orders.where((o) => o.id == requestId).firstOrNull;
+        if (seen != null) return PlacedOrder(id: seen.id, total: seen.total, earlier: true);
+        final due = state.cashDue, credit = state.walletUsed;
+        final o = state.recordDemoOrder(requestId);
+        state.walletBalance -= credit;
+        return PlacedOrder(id: o.id, total: due);
+      });
+
+  /// What [code] takes off [amount]. Refused codes throw with the reason.
+  Future<({String code, num off})> checkCoupon(String code, num amount) => _call(() {
+        if (code.trim().toUpperCase() != demoCoupon) throw const ApiException("We don't know that code. Check it and try again.", kind: ApiFailure.rejected, code: 'COUPON_UNKNOWN');
+        return (code: demoCoupon, off: min(50, amount));
+      });
+
+  /// The order a request created, or null when it never arrived.
+  Future<PlacedOrder?> findOrder(String requestId) => _call(() {
+        final o = state.orders.where((o) => o.id == requestId).firstOrNull;
+        return o == null ? null : PlacedOrder(id: o.id, total: o.total, earlier: true);
+      });
+
+  /// The UPI payment of an order. Null when it is paid another way.
+  Future<UpiPayment?> upiPayment(String orderId) => _call(() {
+        final o = state.orders.firstWhere((o) => o.id == orderId);
+        if (!o.upi) return null;
+        final st = switch (o.pay) { PayState.paid => UpiState.paid, PayState.checking => UpiState.checking, _ => state.demoRefusal == null ? UpiState.waiting : UpiState.refused };
+        final n = indiaNow();
+        return UpiPayment(state: st, amount: o.total, upiId: 'demo.kitchen@upi', payee: o.kitchen.name, note: 'TIFBOX ${o.ref}', until: DateTime(n.year, n.month, n.day + 1, 9), reason: state.demoRefusal, cash: true);
+      });
+
+  /// Sends the 12-digit UPI number and the screenshot. The kitchen looks for
+  /// the money and confirms it.
+  Future<void> sendUpi(String orderId, String reference, Uint8List proof, String type) => _call(() {
+        state.demoRefusal = null;
+        state.demoPay(orderId, PayState.checking);
+      });
+  Future<void> payCashInstead(String orderId) => _call(() => state.demoPay(orderId, PayState.due, upi: false));
+
   Future<List<Order>> orders() => _call(() => state.orders, empty: () => []);
   Future<List<Subscription>> subscriptions() => _call(() => state.subscriptions, empty: () => []);
+  Future<void> holdPlan(Subscription s, DateTime from, DateTime until, Set<MealSlot> slots) =>
+      _call(() => state.setSubscriptionStatus(s.id, SubStatus.onHold, resumesOn: monthDay(until)));
+  Future<void> resumePlan(Subscription s) => _call(() => state.setSubscriptionStatus(s.id, SubStatus.active));
+  Future<void> rateOrder(Order o, int stars, String text) async {}
+
+  // ---- Account
+
   Future<List<AppNotification>> notifications() => _call(() => state.notifications, empty: () => []);
+  Future<void> markRead(List<String> ids) async {}
+
+  /// Calls [onChange] when TIFBOX, a kitchen or a delivery partner changes
+  /// something for this customer. Returns how to stop.
+  VoidCallback watchAccount(VoidCallback onChange) => () {};
+
+  /// Sends a message to the TIFBOX team and returns its reference.
+  Future<String> contactSupport({required String topic, required String message}) => _call(() => 'DEMO1234');
   Future<List<Address>> addresses() => _call(() => state.addresses, empty: () => []);
   Future<List<Review>> myReviews() => _call(() => state.myReviews, empty: () => []);
-
-  Future<List<Object>> search(String q) => _call(() {
-        final ql = q.toLowerCase().trim();
-        if (ql.isEmpty) return <Object>[];
-        final out = <Object>[];
-        for (final k in kitchens) {
-          if (k.name.toLowerCase().contains(ql) || k.cuisine.toLowerCase().contains(ql)) out.add(k);
-          for (final m in k.meals) {
-            if (m.name.toLowerCase().contains(ql) || m.description.toLowerCase().contains(ql)) out.add((k, m));
-          }
-        }
-        return out;
-      }, empty: () => []);
-
-  Future<void> placeOrder() => _call(() {});
-  Future<void> login() => _call(() {});
+  Future<Address> saveAddress(Address a) async => a.id.isEmpty ? a.copyWith(id: newRequestId()) : a;
+  Future<void> deleteAddress(String id) async {}
 }
 
 class KitchenFilter {
@@ -116,88 +248,79 @@ class KitchenFilter {
   }
 }
 
-/// A cart line is one meal in one slot.
-typedef CartKey = (MealSlot, String mealId);
+/// The places a link can open.
+enum AppLink {
+  home(0),
+  orders(1),
+  plans(2),
+  alerts(3),
+  profile(4),
+  help(4);
 
-class Cart {
-  Kitchen? kitchen;
-  final Set<MealSlot> slots = {};
-  final Map<CartKey, int> qty = {};
-  PlanKind plan = PlanKind.single;
-  String? promo;
-  String notes = '';
+  const AppLink(this.tab);
+  final int tab;
 
-  bool get isEmpty => qty.values.every((q) => q == 0);
-  int get itemCount => qty.values.fold(0, (a, b) => a + b);
-
-  Meal meal(String id) => kitchen!.meals.firstWhere((m) => m.id == id);
-
-  List<(MealSlot, Meal, int)> get lines => [
-        for (final s in MealSlot.values)
-          for (final e in qty.entries)
-            if (e.key.$1 == s && e.value > 0) (s, meal(e.key.$2), e.value),
-      ];
-
-  /// Quantity a meal has per selected slot (used by the menu stepper).
-  int qtyFor(String mealId) {
-    final v = qty.entries.where((e) => e.key.$2 == mealId).map((e) => e.value);
-    return v.isEmpty ? 0 : v.reduce(max);
-  }
-
-  /// Number of distinct slots per meal → One/Two/Three Time plan.
-  int timesFor(String mealId) => qty.entries.where((e) => e.key.$2 == mealId && e.value > 0).length;
-
-  int get itemTotal {
-    if (kitchen == null) return 0;
-    if (plan == PlanKind.single) return lines.fold(0, (a, l) => a + l.$2.price * l.$3);
-    final ids = qty.entries.where((e) => e.value > 0).map((e) => e.key.$2).toSet();
-    return ids.fold(0, (a, id) {
-      final m = meal(id);
-      final times = timesFor(id).clamp(1, 3);
-      return a + planPrice(m, plan, times).price * qtyFor(id);
-    });
-  }
-
-  int get discount {
-    final p = promos[promo];
-    if (p == null) return 0;
-    return (itemTotal * p).round().clamp(0, plan == PlanKind.single ? 100 : 1500);
-  }
-
-  int get total => itemTotal - discount;
-
-  String get planTitle {
-    if (plan == PlanKind.single || kitchen == null || isEmpty) return 'Single Order · Today';
-    final id = qty.entries.firstWhere((e) => e.value > 0).key.$2;
-    return planPrice(meal(id), plan, timesFor(id).clamp(1, 3)).title;
-  }
-
-  void clear() {
-    kitchen = null;
-    slots.clear();
-    qty.clear();
-    plan = PlanKind.single;
-    promo = null;
-    notes = '';
+  static AppLink? parse(Uri u) {
+    final parts = u.pathSegments.where((s) => s.isNotEmpty).toList();
+    final String name;
+    if (u.scheme == 'tifbox') {
+      name = u.host.isNotEmpty ? u.host : parts.firstOrNull ?? '';
+    } else {
+      // Flutter may hand over only the path of an https link.
+      if (u.hasAuthority && !const {'tifbox.in', 'www.tifbox.in'}.contains(u.host)) return null;
+      if (parts.firstOrNull != 'open') return null;
+      name = parts.length > 1 ? parts[1] : '';
+    }
+    return name.isEmpty ? home : values.asNameMap()[name.toLowerCase()];
   }
 }
 
-/// App-wide state for the customer app (session, location, cart, data).
+/// Where the loader sends the customer.
+enum BootTarget { signIn, name, journey, home, placed }
+
+/// App-wide state for the customer app (session, location, order journey,
+/// data).
 class AppState extends ChangeNotifier {
-  AppState() {
-    api = Api(this);
+  AppState({Api Function(AppState)? api, LocalStore? store, Places? places})
+      : store = store ?? LocalStore(),
+        places = places ?? DemoPlaces() {
+    this.api = api?.call(this) ?? Api(this);
+    if (this.api.isLive) clearAccount();
   }
 
   late final Api api;
+  final LocalStore store;
+  final Places places;
   DemoScenario scenario = DemoScenario.normal;
+
+  /// Demo builds take orders for today at any hour, so previews never depend
+  /// on the clock.
+  BookingRules demoRules = const BookingRules(morningCutoff: 24 * 60, eveningCutoff: 24 * 60);
+  Map<String, KitchenRules> demoKitchenRules = {};
+  String? demoRefusal;
+
+  /// Demo: the kitchens that reach an address. An address that is not listed is reached by all.
+  Map<String, Set<String>> demoReach = {};
 
   // Session & location
   bool loggedIn = false;
+
+  /// Limits on asking for and typing codes.
+  final OtpLimits otp = OtpLimits();
+
+  Future<void> sendCode(String phone) => otp.send(phone, () => api.sendOtp(phone));
+  Future<void> verifyCode(String phone, String code) => otp.verify(phone, code, () => api.verifyOtp(phone, code));
+
+  /// A new account has no name yet. It is asked for before anything else.
+  bool get needsName => userName.trim().isEmpty;
   String userName = 'Aarav Sharma';
   String phone = '+91 98765 43210';
   String email = 'aarav.sharma@example.com';
   double radiusKm = 5;
   Address? deliveryAddress = addressesSeed.first;
+
+  /// Credit TIFBOX has given this customer, in rupees.
+  num walletBalance = 120;
 
   // Data
   final List<Address> addresses = [...addressesSeed];
@@ -206,255 +329,696 @@ class AppState extends ChangeNotifier {
   final List<AppNotification> notifications = [...seedNotifications];
   final List<Review> myReviews = [...myReviewsSeed];
   final Set<String> favorites = {'amma'};
+
+  /// Goes up when the customer changes their orders or plans, so lists know
+  /// to load again.
+  int accountRev = 0;
+
   /// Last filter the customer applied; Home's filter button and the kitchen
   /// list reopen with it instead of starting over.
   KitchenFilter kitchenFilter = const KitchenFilter();
 
   final List<String> recentSearches = ["Amma's Spice Kitchen", 'Student Thali', 'Healthy Bowl'];
-  final Cart cart = Cart();
-  Order? lastOrder;
 
   // Settings
-  bool orderAlerts = true;
-  bool tiffinReminders = true;
-  bool promoAlerts = false;
+  bool offerAlerts = true;
 
-  int get unreadCount => notifications.where((n) => !n.read).length;
+  void setOfferAlerts(bool on) {
+    update(() => offerAlerts = on);
+    unawaited(store.write('offerAlerts', '$on'));
+  }
+
+  /// Alerts to list: without the ones removed on this phone, and without
+  /// offers when the customer turned those off.
+  List<AppNotification> get alerts => [
+        for (final n in notifications)
+          if (!hiddenAlerts.contains(n.id) && (offerAlerts || n.kind != NotifKind.offer)) n,
+      ];
+  int get unreadCount => alerts.where((n) => !n.read).length;
+
+  /// Alerts removed on this phone. The server keeps its own record.
+  final Set<String> hiddenAlerts = {};
+  void hideAlert(String id, {bool hide = true}) {
+    update(() => hide ? hiddenAlerts.add(id) : hiddenAlerts.remove(id));
+    unawaited(store.write('hiddenAlerts', jsonEncode(hiddenAlerts.toList())));
+  }
+  /// Changes whenever anything in [list] is added, removed or replaced.
+  static int stamp(Iterable<Object> list) => Object.hashAll(list);
+
   String get firstName => userName.split(' ').first;
+  bool get hasPhone => mobileDigits(phone) != null;
 
   void update(VoidCallback fn) {
     fn();
     notifyListeners();
   }
 
-  void setScenario(DemoScenario s) => update(() => scenario = s);
+  void setScenario(DemoScenario s) => update(() {
+        recent.clear();
+        scenario = s;
+      });
 
-  void toggleFavorite(String id) => update(() => favorites.contains(id) ? favorites.remove(id) : favorites.add(id));
+  // ---------------------------------------------------------------- Loading
 
-  void markAllRead() => update(() {
-        for (var i = 0; i < notifications.length; i++) {
-          final n = notifications[i];
-          notifications[i] = AppNotification(id: n.id, kind: n.kind, title: n.title, body: n.body, ago: n.ago, read: true, orderId: n.orderId);
+  /// Server answers the screens share. Every screen reads through the methods
+  /// below, so opening the same thing twice does not load it twice.
+  final Recent recent = Recent();
+
+  /// The next look at anything asks the server again.
+  void forget() {
+    recent.expire();
+    api.forget();
+  }
+
+  String get _spot => '${deliveryAddress?.lat},${deliveryAddress?.lng}';
+  String get _nearKey => 'near $_spot $radiusKm';
+  String _mealsKey(Kitchen k) => 'meals ${k.id} $_spot';
+  String _plansKey(Kitchen k, ThaliType t) => 'plans ${k.id} ${t.name} $_spot';
+
+  Future<List<Kitchen>> loadKitchens() => recent.get(_nearKey, api.nearbyKitchens);
+  List<Kitchen>? get knownKitchens {
+    final known = recent.peek<List<Kitchen>>(_nearKey);
+    // Another radius around the same address needs no request.
+    return known ?? (api.isLive && api.nearbyNow.isNotEmpty ? api.nearbyNow : null);
+  }
+
+  Future<Kitchen> loadKitchen(String id) => recent.get('kitchen $id $_spot', () => api.kitchen(id));
+  Kitchen? knownKitchen(String id) => recent.peek<Kitchen>('kitchen $id $_spot') ?? knownKitchens?.where((k) => k.id == id).firstOrNull;
+
+  Future<List<MealCategory>> loadMeals(Kitchen k) => recent.get(_mealsKey(k), () => api.mealCategories(k));
+  List<MealCategory>? knownMeals(Kitchen k) => recent.peek(_mealsKey(k));
+
+  Future<List<PlanQuote>> loadPlans(Kitchen k, ThaliType t) => recent.get(_plansKey(k, t), () => api.planQuotes(k, t));
+  List<PlanQuote>? knownPlans(Kitchen k, ThaliType t) => recent.peek(_plansKey(k, t));
+
+  Future<BookingRules> loadRules() => recent.get('rules', api.bookingRules);
+  BookingRules? get knownRules => recent.peek('rules');
+
+  Future<KitchenRules> _kitchenRules(Kitchen k) => recent.get('hours ${k.id}', () => api.kitchenRules(k));
+
+  Future<void> warmRules(Kitchen k) => _kitchenRules(k);
+
+  /// The rules of one kitchen by itself, when they are known.
+  BookingRules? knownRulesOf(Kitchen k) => switch ((knownRules, recent.peek<KitchenRules>('hours ${k.id}'))) { (final r?, final own?) => r.of(own), _ => null };
+
+  /// The ordering rules together with this kitchen's own, and with those of
+  /// the second kitchen when the journey has one.
+  Future<BookingRules> loadKitchenRules(Kitchen k) async {
+    final o = journey.other;
+    final (r, own, second) = await together(loadRules(), _kitchenRules(k), o == null ? Future<KitchenRules?>.value() : _kitchenRules(o.kitchen));
+    return second == null ? r.of(own) : r.of(own).withOther(o!.slot, r.of(second));
+  }
+
+  BookingRules? knownKitchenRules(Kitchen k) {
+    final own = knownRulesOf(k), o = journey.other;
+    if (own == null || o == null) return own;
+    final second = knownRulesOf(o.kitchen);
+    return second == null ? null : own.withOther(o.slot, second);
+  }
+
+  Future<List<Review>> loadReviews(String kitchen) => recent.get('reviews $kitchen', () => api.reviewsFor(kitchen));
+  List<Review>? knownReviews(String kitchen) => recent.peek('reviews $kitchen');
+
+  Future<List<Order>> loadOrders() => recent.get('orders', api.orders);
+  List<Order>? get knownOrders => recent.peek('orders');
+  Future<List<Subscription>> loadSubscriptions() => recent.get('subscriptions', api.subscriptions);
+  List<Subscription>? get knownSubscriptions => recent.peek('subscriptions');
+  Future<List<AppNotification>> loadAlerts() => recent.get('alerts', api.notifications);
+  List<AppNotification>? get knownAlerts => recent.peek('alerts');
+  Future<List<Address>> loadAddresses() => recent.get('addresses', api.addresses);
+  List<Address>? get knownAddresses => recent.peek('addresses');
+  Future<List<Review>> loadMyReviews() => recent.get('my reviews', api.myReviews);
+  List<Review>? get knownMyReviews => recent.peek('my reviews');
+
+  /// Loads what the customer is about to need. A failure is reported by the
+  /// screen that really needs it.
+  void warm(Future<Object?> Function() load) => unawaited(load().then<void>((_) {}, onError: (Object _) {}));
+
+  DateTime? _loadedAt;
+
+  /// Loads the account and hands its lists to the tabs, which then open
+  /// without loading them a second time.
+  Future<void> _loadAccount() async {
+    await api.loadAccount();
+    _loadedAt = DateTime.now();
+    recent
+      ..put('orders', orders)
+      ..put('subscriptions', subscriptions)
+      ..put('alerts', notifications)
+      ..put('addresses', addresses);
+  }
+
+  /// Anything may have changed while the app was in the background. A short
+  /// look away (a permission question, the photo picker) is not that.
+  Future<void> resumed() async {
+    final at = _loadedAt;
+    if (at != null && DateTime.now().difference(at) < const Duration(seconds: 15)) return;
+    await refreshAccount();
+  }
+
+  void toggleFavorite(String id) {
+    update(() => favorites.contains(id) ? favorites.remove(id) : favorites.add(id));
+    unawaited(store.write('favorites', jsonEncode(favorites.toList())));
+  }
+
+  void markAllRead() => markRead([for (final n in alerts) n.id]);
+
+  /// Shown as read at once; the server is told in the background.
+  void markRead(List<String> ids) {
+    final changed = <String>[];
+    update(() {
+      for (var i = 0; i < notifications.length; i++) {
+        if (notifications[i].read || !ids.contains(notifications[i].id)) continue;
+        changed.add(notifications[i].id);
+        notifications[i] = notifications[i].asRead;
+      }
+    });
+    if (changed.isNotEmpty) unawaited(api.markRead(changed).catchError((Object _) {}));
+  }
+
+  Future<void>? _refreshing;
+
+  /// Loads the account again without disturbing what is on screen. Used when
+  /// the app comes back to the front and when the server reports a change.
+  Future<void> refreshAccount() => _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+  Future<void> _refresh() async {
+    if (!loggedIn || !api.isLive) return;
+    try {
+      await _loadAccount();
+      notifyListeners();
+    } on ApiException {
+      // What is on screen stays; the next refresh tries again.
+    }
+  }
+
+  // ---------------------------------------------------------------- Links
+
+  /// Where a link into the app wants to go, until the signed-in shell has
+  /// opened it. Only the places listed in [AppLink] can be opened.
+  AppLink? pendingLink;
+
+  /// Takes `https://tifbox.in/open/orders` or `tifbox://orders`. Anything
+  /// else is ignored and the app opens as usual.
+  void openLink(Uri uri) {
+    final l = AppLink.parse(uri);
+    if (l != null) update(() => pendingLink = l);
+  }
+
+  /// Drops everything that belongs to one customer.
+  void clearAccount() {
+    userName = '';
+    phone = '';
+    email = '';
+    deliveryAddress = null;
+    walletBalance = 0;
+    addresses.clear();
+    orders.clear();
+    subscriptions.clear();
+    notifications.clear();
+    myReviews.clear();
+    favorites.clear();
+    recentSearches.clear();
+  }
+
+  // ---------------------------------------------------------------- Start-up
+
+  /// Set by [boot] and by re-checks when a saved choice is no longer on offer.
+  String? journeyNotice;
+
+  /// The order an interrupted attempt turned out to have placed.
+  PlacedOrder? recovered;
+
+  /// Restores the session and any unfinished journey, checked against current
+  /// data, and says where to go. Throws when the server cannot be reached.
+  Future<BootTarget> boot() async {
+    final signedIn = await api.restoreSession();
+    if (!signedIn) {
+      loggedIn = false;
+      return BootTarget.signIn;
+    }
+    await _loadAccount();
+    loggedIn = true;
+    if (needsName) return BootTarget.name;
+    final [fav, offers, hidden] = await Future.wait([store.read('favorites'), store.read('offerAlerts'), store.read('hiddenAlerts')]);
+    if (fav != null) {
+      favorites
+        ..clear()
+        ..addAll((jsonDecode(fav) as List).cast<String>());
+    }
+    offerAlerts = offers != 'false';
+    if (hidden != null) hiddenAlerts.addAll((jsonDecode(hidden) as List).cast<String>());
+    final target = await _restoreJourney();
+    notifyListeners();
+    return target;
+  }
+
+  Future<BootTarget> _restoreJourney() async {
+    final raw = await store.read('journey');
+    final saved = SavedJourney.parse(raw);
+    final mine = saved != null && jsonDecode(raw!)['user'] == api.userId;
+    final fallback = orders.isEmpty && subscriptions.isEmpty ? BootTarget.journey : BootTarget.home;
+    if (!mine) return fallback;
+
+    radiusKm = saved.radiusKm ?? radiusKm;
+    final a = addresses.where((x) => x.id == saved.addressId).firstOrNull;
+    if (a != null) deliveryAddress = a;
+
+    // An order may have gone through just before the app was closed.
+    for (final id in [saved.requestId, saved.uncertainId].nonNulls) {
+      final found = await api.findOrder(id);
+      if (found != null) {
+        recovered = found;
+        journey.clear();
+        await _saveJourney();
+        return BootTarget.placed;
+      }
+    }
+    if (saved.kitchenId == null || deliveryAddress == null) return fallback;
+    journeyNotice = await _rebuild(kitchenId: saved.kitchenId, type: saved.category, planId: saved.planId, slots: saved.slots, start: saved.start, other: saved.other);
+    journey.step = saved.step.index <= furthestStep.index ? saved.step : furthestStep;
+    await _saveJourney();
+    return journey.kitchen == null ? fallback : BootTarget.journey;
+  }
+
+  // ---------------------------------------------------------------- Journey
+
+  final Journey journey = Journey();
+
+  /// The last step whose earlier choices are all made.
+  JourneyStep get furthestStep {
+    if (deliveryAddress?.hasPin != true) return JourneyStep.location;
+    if (journey.kitchen == null) return JourneyStep.kitchen;
+    if (journey.category == null) return JourneyStep.category;
+    if (!journey.scheduled) return JourneyStep.plan;
+    return JourneyStep.payment;
+  }
+
+  Future<void> _saveJourney() => store.write(
+        'journey',
+        loggedIn && (journey.started || journey.step != JourneyStep.location) ? jsonEncode({...journey.toJson(), 'user': api.userId, 'address': deliveryAddress?.id, 'radius': radiusKm}) : null,
+      );
+
+  /// Applies a change to the choices. A request already sent for the old
+  /// choices is kept aside to be looked up, never forgotten.
+  void _choose(VoidCallback fn) {
+    fn();
+    if (journey.requestId != null) {
+      journey.uncertainId ??= journey.requestId;
+      journey.requestId = null;
+    }
+    journeyNotice = null;
+    notifyListeners();
+    unawaited(_saveJourney());
+  }
+
+  void goToStep(JourneyStep s) {
+    if (s.index > furthestStep.index) return;
+    update(() => journey.step = s);
+    unawaited(_saveJourney());
+  }
+
+  void pickKitchen(Kitchen k) => _choose(() {
+        if (journey.kitchen?.id != k.id) {
+          journey
+            ..category = null
+            ..plan = null
+            ..start = null
+            ..other = null
+            ..missed = null
+            ..slots.clear();
+        }
+        journey.kitchen = k;
+      });
+
+  void pickCategory(MealCategory c) => _choose(() {
+        // The second kitchen was chosen for this meal, so it is asked for again.
+        if (journey.category?.type != c.type) {
+          journey
+            ..plan = null
+            ..other = null;
+        }
+        journey.category = c;
+      });
+
+  /// Wallet credit this order would use, and the cash left to pay.
+  num get walletUsed => journey.useWallet ? min(walletBalance, journey.payable) : 0;
+  num get cashDue => journey.payable - walletUsed;
+
+  Future<void> applyCoupon(String code) async {
+    final price = journey.plan!.price;
+    final c = await api.checkCoupon(code.trim(), price);
+    // The plan may have changed while the code was being checked.
+    if (journey.plan?.price == price) _choose(() => journey.coupon = c);
+  }
+
+  void removeCoupon() => _choose(() => journey.coupon = null);
+  void useWallet(bool on) => _choose(() => journey.useWallet = on);
+  void payBy(PayBy p) => _choose(() => journey.payBy = p);
+
+  void pickPlan(PlanQuote p) => _choose(() {
+        // An offer was worked out for the old plan's price.
+        if (journey.plan?.price != p.price) journey.coupon = null;
+        journey.plan = p;
+        if (p.mealsPerDay == 2) {
+          journey.slots
+            ..clear()
+            ..addAll({MealSlot.lunch, MealSlot.dinner});
+        } else {
+          journey.other = null;
+          if (journey.slots.length != 1) journey.slots.clear();
         }
       });
 
-  // ---- Cart actions
-  void startCart(Kitchen k) {
-    if (cart.kitchen?.id != k.id) {
-      cart.clear();
-      cart.kitchen = k;
-      cart.slots.addAll(k.slots.contains(MealSlot.lunch) ? {MealSlot.lunch} : {k.slots.first});
+  /// Sends one of the two daily meals to a second address. Null: both go to
+  /// the first one again.
+  void pickOther(OtherDelivery? o) => _choose(() => journey.other = o != null && o.address.id == deliveryAddress?.id && o.kitchen.id == journey.kitchen?.id ? null : o);
+
+  Address addressFor(MealSlot s) => journey.other?.slot == s ? journey.other!.address : deliveryAddress!;
+
+  /// The kitchens that can bring [slot] to [a] for the chosen meal and plan.
+  /// Always asked again: it decides who gets the order.
+  Future<List<DeliveryKitchen>> kitchensFor(Address a, MealSlot slot) => api.deliveryKitchens(a, slot, journey.category!, journey.plan!, start: journey.start);
+
+  /// Slots of a two-time plan are fixed: lunch and dinner.
+  void pickSlot(MealSlot s) => _choose(() {
+        if (journey.plan?.mealsPerDay == 2) return;
+        journey.slots
+          ..clear()
+          ..add(s);
+      });
+
+  void pickStart(DateTime? d) => _choose(() => journey
+    ..start = d == null ? null : dateOnly(d)
+    ..missed = null);
+
+  /// The first chosen meal that cannot start on the chosen date, if any.
+  MissedDay? missedDay(BookingRules rules) {
+    final d = journey.start, now = rules.now;
+    if (d == null) return null;
+    for (final s in MealSlot.offered.where(journey.slots.contains)) {
+      final why = rules.check(s, d, now);
+      if (why != DayState.open) return (day: d, slot: s, why: why);
+    }
+    return null;
+  }
+
+  /// The customer has been told about [Journey.missed].
+  MissedDay? takeMissed() {
+    final m = journey.missed;
+    journey.missed = null;
+    return m;
+  }
+
+  void pickLocation(Address a) => _choose(() => deliveryAddress = a);
+  void pickRadius(double km) => _choose(() => radiusKm = km.clamp(1, 10));
+
+  /// Checks the current choices against live data again: after the address
+  /// changed, or when the server refused the order. Returns what changed.
+  Future<String?> recheckJourney() async {
+    final j = journey;
+    if (j.kitchen == null) return null;
+    final note = await _rebuild(kitchenId: j.kitchen?.id, type: j.category?.type, planId: j.plan?.id, slots: {...j.slots}, start: j.start, oldPrice: j.plan?.price,
+        other: j.other == null ? null : (slot: j.other!.slot, address: j.other!.address.id, kitchen: j.other!.kitchen.id));
+    if (j.step.index > furthestStep.index) j.step = furthestStep;
+    journeyNotice = note;
+    notifyListeners();
+    await _saveJourney();
+    return note;
+  }
+
+  Future<BookingRules> _askRules(Kitchen k) async {
+    final (rules, own, _) = await together(api.bookingRules(), api.kitchenRules(k), Future<void>.value());
+    recent
+      ..put('rules', rules)
+      ..put('hours ${k.id}', own);
+    return rules.of(own);
+  }
+
+  /// Loads everything first and only then replaces the choices, so a failed
+  /// request leaves them as they were.
+  Future<String?> _rebuild({String? kitchenId, ThaliType? type, String? planId, Set<MealSlot> slots = const {}, DateTime? start, num? oldPrice, ({MealSlot slot, String address, String kitchen})? other}) async {
+    final near = await api.nearbyKitchens();
+    recent.put(_nearKey, near);
+    final k = near.where((x) => x.id == kitchenId && x.available).firstOrNull;
+    MealCategory? c;
+    PlanQuote? p;
+    BookingRules? rules;
+    if (k != null && type != null) {
+      // Asked together: one wait instead of three.
+      final (meals, plans, now) = await together(api.mealCategories(k), planId == null ? Future.value(const <PlanQuote>[]) : api.planQuotes(k, type), _askRules(k));
+      recent.put(_mealsKey(k), meals);
+      if (planId != null) recent.put(_plansKey(k, type), plans);
+      c = meals.where((x) => x.type == type && x.available).firstOrNull;
+      if (c != null) p = plans.where((x) => x.id == planId).firstOrNull;
+      rules = now;
+    }
+    final keptSlots = p != null && slots.length == p.mealsPerDay && slots.every(k!.slots.contains);
+    // The second delivery is checked like the first: its address, and that its kitchen still goes there.
+    OtherDelivery? second;
+    String? lost;
+    if (other != null && keptSlots && p.mealsPerDay == 2) {
+      final to = addresses.where((a) => a.id == other.address && a.hasPin).firstOrNull;
+      if (to == null) {
+        lost = 'The address for your ${other.slot.label.toLowerCase()} is gone. Please choose again where it goes.';
+      } else if (to.id != deliveryAddress?.id || other.kitchen != kitchenId) {
+        final found = (await api.deliveryKitchens(to, other.slot, c!, p, start: start)).where((x) => x.kitchen.id == other.kitchen).firstOrNull;
+        if (found == null) {
+          lost = 'The kitchen for your ${other.slot.label.toLowerCase()} no longer delivers to ${to.label}. Please choose again where it goes.';
+        } else {
+          second = OtherDelivery(slot: other.slot, address: to, kitchen: found.kitchen);
+          final main = rules!;
+          rules = main.withOther(other.slot, second.kitchen.id == kitchenId ? main : await _askRules(second.kitchen));
+        }
+      }
+    }
+    MissedDay? missed;
+    if (keptSlots && start != null) {
+      final now = rules!.now;
+      final s = MealSlot.offered.where((s) => slots.contains(s) && !rules!.isOpen(s, start, now)).firstOrNull;
+      if (s != null) missed = (day: dateOnly(start), slot: s, why: rules.check(s, start, now));
+    }
+    // Without its second delivery the plan step has to be seen again.
+    final keptStart = keptSlots && start != null && missed == null && lost == null;
+    journey
+      ..kitchen = k
+      ..category = c
+      ..plan = p
+      ..start = keptStart ? dateOnly(start) : null
+      ..other = second
+      ..missed = missed
+      ..slots.clear();
+    if (keptSlots) journey.slots.addAll(slots);
+
+    if (kitchenId != null && k == null) return 'That kitchen does not deliver to this address right now. Please pick another.';
+    if (type != null && c == null) return '${k?.name} is not serving that meal right now. Please pick another.';
+    if (planId != null && p == null) return 'That plan is no longer offered. Please pick another.';
+    if (p != null && oldPrice != null && oldPrice != p.price) return 'The price of ${p.title} is now ₹${p.price.round()} (it was ₹${oldPrice.round()}).';
+    if (slots.isNotEmpty && !keptSlots) return 'That meal slot is no longer available. Please pick another.';
+    if (lost != null) return lost;
+    if (start != null && !keptStart) return 'That start date has closed. Please pick a new one.';
+    return null;
+  }
+
+  Future<PlacedOrder>? _placing;
+  bool get placing => _placing != null;
+
+  /// Sends the order. Extra taps while one is on its way share its result,
+  /// and retries reuse its id, so one confirmation is always one order.
+  Future<PlacedOrder> placeJourney() => _placing ??= _place().whenComplete(() => _placing = null);
+
+  Future<PlacedOrder> _place() async {
+    final j = journey;
+    if (!j.scheduled || deliveryAddress?.hasPin != true) {
+      throw const ApiException('Please finish the earlier steps first.', kind: ApiFailure.rejected);
+    }
+    PlacedOrder? done;
+    if (j.uncertainId != null) {
+      done = await api.findOrder(j.uncertainId!);
+      if (done == null) j.uncertainId = null;
+    }
+    if (done == null) {
+      j.requestId ??= newRequestId();
+      // Saved before sending: if the app dies now, it will ask about this id.
+      await _saveJourney();
+      try {
+        done = await api.placeOrder(j.requestId!);
+      } on ApiException catch (e) {
+        if (!e.outcomeUnknown) j.requestId = null;
+        await _saveJourney();
+        rethrow;
+      }
+    }
+    j.clear();
+    journeyNotice = null;
+    accountRev++;
+    await _saveJourney();
+    recent.expire();
+    try {
+      await _loadAccount();
+    } on ApiException {
+      // The order is placed; the lists load again when they are opened.
     }
     notifyListeners();
+    return done;
   }
 
-  void toggleSlot(MealSlot s) => update(() {
-        if (cart.slots.contains(s)) {
-          if (cart.slots.length == 1) return;
-          cart.slots.remove(s);
-          cart.qty.removeWhere((k, _) => k.$1 == s);
-        } else {
-          cart.slots.add(s);
-          // Meals already chosen are added to the new slot too.
-          for (final m in cart.kitchen!.meals) {
-            final q = cart.qtyFor(m.id);
-            if (q > 0 && m.slots.contains(s)) cart.qty[(s, m.id)] = q;
-          }
-        }
-      });
-
-  /// ADD straight from a kitchen's menu: changes [m] in slot [s] only, and
-  /// keeps the cart's slots in step with what is actually in it. The trial
-  /// covers one slot, so adding a second slot returns the cart to a single
-  /// order; returns true when that happened so the UI can say so.
-  bool setMenuQty(MealSlot s, Meal m, int q) {
-    var trialDropped = false;
-    update(() {
-      if (q > 0) {
-        cart.qty[(s, m.id)] = q.clamp(1, 9);
-      } else {
-        cart.qty.remove((s, m.id));
-      }
-      final used = cart.qty.keys.map((k) => k.$1).toSet();
-      if (used.isNotEmpty) {
-        cart.slots
-          ..clear()
-          ..addAll(used);
-      }
-      if (cart.plan == PlanKind.trial && used.length > 1) {
-        cart.plan = PlanKind.single;
-        trialDropped = true;
-      }
-    });
-    return trialDropped;
+  /// Sends a UPI payment, then loads the orders again.
+  Future<void> sendUpi(String orderId, String reference, Uint8List proof, String type) => _payment(() => api.sendUpi(orderId, reference, proof, type));
+  Future<void> payCashInstead(String orderId) => _payment(() => api.payCashInstead(orderId));
+  Future<void> _payment(Future<void> Function() send) async {
+    await send();
+    recent.expire();
+    await refreshAccount();
+    update(() => accountRev++);
   }
 
-  /// Sets a meal's quantity across every selected slot it is served in.
-  void setMealQty(Meal m, int q) => update(() {
-        for (final s in cart.slots) {
-          if (m.slots.contains(s)) cart.qty[(s, m.id)] = q.clamp(0, 9);
-        }
-        cart.qty.removeWhere((_, v) => v == 0);
-      });
-
-  void setLineQty(MealSlot s, Meal m, int q) => update(() {
-        if (q <= 0) {
-          cart.qty.remove((s, m.id));
-        } else {
-          cart.qty[(s, m.id)] = q.clamp(1, 9);
-        }
-      });
-
-  /// Changes the plan. A promo that is not valid for the new plan is removed;
-  /// returns that code so the UI can tell the customer.
-  String? setPlan(PlanKind k) {
-    String? dropped;
-    update(() {
-      cart.plan = k;
-      final p = cart.promo;
-      if (p != null && promoError(p, k) != null) {
-        cart.promo = null;
-        dropped = p;
-      }
-    });
-    return dropped;
+  void demoPay(String id, PayState pay, {bool upi = true}) {
+    final i = orders.indexWhere((o) => o.id == id), o = orders[i];
+    orders[i] = Order(
+      id: o.id, kitchen: o.kitchen, lines: o.lines, placedAt: o.placedAt, state: o.state, total: o.total, address: o.address, tracking: o.tracking, discount: o.discount, walletUsed: o.walletUsed, //
+      planTitle: o.planTitle, dateLabel: o.dateLabel, reference: o.reference, pay: pay, upi: upi, rateMealId: o.rateMealId, deliveries: o.deliveries,
+    );
   }
 
-  /// Why [code] cannot be used with [plan], or null when it can.
-  /// TIFBOX20: single orders only (up to ₹100). TIFBOX25: Weekly plans and above.
-  static String? promoError(String code, PlanKind plan) {
-    if (!promos.containsKey(code)) return 'This code is not valid';
-    if (code == 'TIFBOX20' && plan != PlanKind.single) return 'TIFBOX20 works on single orders only';
-    if (code == 'TIFBOX25' && (plan == PlanKind.single || plan == PlanKind.trial)) {
-      return 'TIFBOX25 works on Weekly plans and above';
-    }
-    return null;
-  }
-
-  /// Returns null on success or an error message.
-  String? applyPromo(String code) {
-    final c = code.trim().toUpperCase();
-    final e = promoError(c, cart.plan);
-    if (e != null) return e;
-    update(() => cart.promo = c);
-    return null;
-  }
-
-  void removePromo() => update(() => cart.promo = null);
-
-  Order placeOrder() {
-    final k = cart.kitchen!;
-    final id = 'TFB-${_nextNumber(orders.map((o) => o.id), 8500)}';
-    final sub = cart.plan == PlanKind.single ? null : _subscriptionFromCart();
-    final lines = [
-      for (final l in cart.lines)
-        OrderLine(slot: l.$1, meal: l.$2, qty: l.$3, time: switch (l.$1) {
-          MealSlot.breakfast => '8:00 AM',
-          MealSlot.lunch => '12:30 PM',
-          MealSlot.dinner => '8:00 PM',
-        }),
-    ];
+  /// Demo backend: what the server would have stored.
+  Order recordDemoOrder(String id) {
+    final j = journey;
+    final k = j.kitchen!, c = j.category!, p = j.plan!;
+    final slots = MealSlot.offered.where(j.slots.contains).toList();
+    final meal = k.meals.firstWhere((m) => m.type == c.type);
+    final day = friendlyDate(j.start!);
+    final deliveries = j.other == null ? const <SlotDelivery>[] : [for (final s in slots) SlotDelivery(slot: s, kitchen: j.kitchenFor(s), address: addressFor(s))];
     final order = Order(
       id: id,
+      reference: orderRef(id),
       kitchen: k,
-      lines: lines,
+      lines: [for (final s in slots) OrderLine(slot: s, meal: meal, qty: 1, time: s.window)],
       placedAt: 'Just now',
-      state: OrderState.live,
-      total: cart.total,
-      discount: cart.discount,
-      address: deliveryAddress ?? addresses.first,
-      planTitle: cart.plan == PlanKind.single ? null : cart.planTitle,
+      state: day == 'Today' ? OrderState.live : OrderState.scheduled,
+      dateLabel: day,
+      total: cashDue.round(),
+      discount: (j.coupon?.off ?? 0).round(),
+      walletUsed: walletUsed.round(),
+      pay: cashDue == 0 ? PayState.paid : PayState.due,
+      upi: j.payBy == PayBy.upi && cashDue > 0,
+      address: deliveryAddress!,
+      planTitle: p.title,
+      deliveries: deliveries,
       tracking: [
-        for (final s in lines.map((l) => l.slot).toSet())
-          SlotTracking(
-            slot: s,
-            stage: OrderStage.placed,
-            window: switch (s) {
-              MealSlot.breakfast => '8:00 AM – 8:30 AM',
-              MealSlot.lunch => '12:30 PM – 1:15 PM',
-              MealSlot.dinner => '8:00 PM – 8:45 PM',
-            },
-            eta: 'Waiting for kitchen to accept',
-            times: {OrderStage.placed: 'Just now'},
-          ),
+        for (final s in slots) SlotTracking(slot: s, stage: OrderStage.placed, window: s.window, eta: 'Waiting for kitchen to accept', times: {OrderStage.placed: 'Just now'}),
       ],
     );
-    update(() {
-      orders.insert(0, order);
-      if (sub != null) subscriptions.insert(0, sub);
-      lastOrder = order;
-      cart.clear();
-    });
+    orders.insert(0, order);
+    subscriptions.insert(
+      0,
+      Subscription(
+        id: 'SUB-$id',
+        reference: orderRef(id),
+        title: p.title,
+        kitchen: k,
+        meal: c.name,
+        used: 0,
+        total: p.meals,
+        validUntil: monthDay(j.start!.add(Duration(days: p.validityDays))),
+        status: SubStatus.active,
+        slots: {for (final s in slots) s: s.window},
+        address: deliveryAddress!.full,
+        deliveries: deliveries,
+      ),
+    );
     return order;
   }
 
-  /// Next free number for ids like TFB-8492 / SUB-4401 (never reuses one).
-  static int _nextNumber(Iterable<String> ids, int floor) =>
-      ids.map((i) => int.tryParse(i.split('-').last) ?? 0).fold(floor - 1, max) + 1;
+  // ---------------------------------------------------------------- Account
 
-  /// A plan purchase becomes an active subscription in My Subscriptions.
-  Subscription _subscriptionFromCart() {
-    final k = cart.kitchen!;
-    final ids = cart.qty.entries.where((e) => e.value > 0).map((e) => e.key.$2).toSet();
-    final first = cart.meal(ids.first);
-    final meals = ids.fold<int>(0, (a, id) => a + planPrice(cart.meal(id), cart.plan, cart.timesFor(id).clamp(1, 3)).meals * cart.qtyFor(id));
-    final end = DateTime.now().add(Duration(days: cart.plan.days));
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return Subscription(
-      id: 'SUB-${_nextNumber(subscriptions.map((s) => s.id), 4400)}',
-      title: cart.planTitle,
-      kitchen: k,
-      meal: '${first.name}${k.diet == Diet.pureVeg ? ' (Pure Veg)' : ''}',
-      used: 0,
-      total: meals,
-      validUntil: '${months[end.month - 1]} ${end.day}',
-      status: SubStatus.active,
-      slots: {for (final s in MealSlot.values) if (cart.slots.contains(s) && cart.lines.any((l) => l.$1 == s)) s: s.window},
-    );
+  /// Called after any successful sign-in.
+  Future<void> signedIn() async {
+    recent.clear();
+    await _loadAccount();
+    journey.clear();
+    update(() => loggedIn = true);
   }
 
-  void addReview(Review r) => update(() => myReviews.insert(0, r));
+  Future<void> logout() async {
+    update(() {
+      loggedIn = false;
+      recent.clear();
+      api.forget();
+      journey.clear();
+      journeyNotice = null;
+      recovered = null;
+      if (api.isLive) clearAccount();
+    });
+    await store.write('journey', null);
+    await store.write('favorites', null);
+    await store.write('hiddenAlerts', null);
+    hiddenAlerts.clear();
+    pendingLink = null;
+    await api.signOut();
+  }
 
-  void saveAddress(Address a) => update(() {
-        final i = addresses.indexWhere((x) => x.id == a.id);
-        if (a.isDefault) {
-          for (var j = 0; j < addresses.length; j++) {
-            final x = addresses[j];
-            addresses[j] = Address(id: x.id, label: x.label, line: x.line, phone: x.phone);
-          }
-        }
-        if (i >= 0) {
-          addresses[i] = a;
-        } else {
-          addresses.add(a);
-        }
-        if (a.isDefault || deliveryAddress?.id == a.id) deliveryAddress = a;
-      });
+  Future<void> saveProfile({String? name, String? email, String? phone}) async {
+    await api.saveProfile(name: name, email: email, phone: phone);
+    update(() {
+      userName = name ?? userName;
+      this.email = email ?? this.email;
+      this.phone = phone ?? this.phone;
+    });
+  }
 
-  void deleteAddress(String id) => update(() {
-        final wasDefault = addresses.any((a) => a.id == id && a.isDefault);
-        addresses.removeWhere((a) => a.id == id);
-        if (wasDefault && addresses.isNotEmpty) {
-          final a = addresses.first;
-          addresses[0] = Address(id: a.id, label: a.label, line: a.line, phone: a.phone, isDefault: true);
+  Future<void> rateOrder(Order o, int stars, String text, Review r) async {
+    await api.rateOrder(o, stars, text);
+    update(() => myReviews.insert(0, r));
+  }
+
+  Future<Address> saveAddress(Address a) async {
+    final saved = api.isLive || a.id.isEmpty ? await api.saveAddress(a) : a;
+    update(() {
+      final i = addresses.indexWhere((x) => x.id == saved.id);
+      if (saved.isDefault) {
+        for (var j = 0; j < addresses.length; j++) {
+          addresses[j] = addresses[j].copyWith(isDefault: false);
         }
-        if (deliveryAddress?.id == id || wasDefault) deliveryAddress = addresses.isEmpty ? null : addresses.first;
-      });
+      }
+      if (i >= 0) {
+        addresses[i] = saved;
+      } else {
+        addresses.add(saved);
+      }
+      if (saved.isDefault || deliveryAddress?.id == saved.id) deliveryAddress = saved;
+    });
+    return saved;
+  }
+
+  Future<void> deleteAddress(String id) async {
+    if (api.isLive) await api.deleteAddress(id);
+    update(() {
+      final wasDefault = addresses.any((a) => a.id == id && a.isDefault);
+      addresses.removeWhere((a) => a.id == id);
+      if (wasDefault && addresses.isNotEmpty) addresses[0] = addresses.first.copyWith(isDefault: true);
+      if (deliveryAddress?.id == id || wasDefault) deliveryAddress = addresses.isEmpty ? null : addresses.first;
+    });
+  }
 
   void setSubscriptionStatus(String id, SubStatus status, {String? resumesOn}) => update(() {
         final i = subscriptions.indexWhere((s) => s.id == id);
         if (i < 0) return;
         final s = subscriptions[i];
         subscriptions[i] = Subscription(
-          id: s.id, title: s.title, kitchen: s.kitchen, meal: s.meal, used: s.used, total: s.total,
-          validUntil: s.validUntil, status: status, slots: s.slots, resumesOn: resumesOn,
+          id: s.id, reference: s.reference, title: s.title, kitchen: s.kitchen, meal: s.meal, used: s.used, total: s.total,
+          validUntil: s.validUntil, status: status, slots: s.slots, resumesOn: resumesOn, address: s.address, upcoming: s.upcoming,
         );
       });
 
-  void logout() => update(() {
-        loggedIn = false;
-        cart.clear();
-      });
+  Future<void> holdPlan(Subscription s, DateTime from, DateTime until, Set<MealSlot> slots) async {
+    await api.holdPlan(s, from, until, slots);
+    update(() => accountRev++);
+  }
+
+  Future<void> resumePlan(Subscription s) async {
+    await api.resumePlan(s);
+    update(() => accountRev++);
+  }
 }
 
 final addressesSeed = addresses;
@@ -466,6 +1030,44 @@ class AppScope extends InheritedNotifier<AppState> {
 
   static AppState of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
   static AppState read(BuildContext context) => context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
+}
+
+/// Rebuilds only when what [select] picks out of the app state changes, and
+/// not for every other change. Use it for whole screens and for small parts
+/// (a heart, a badge) instead of `context.app`. Lists are changed in place, so
+/// select [AppState.stamp] of a list, not the list itself.
+class AppSelect<T> extends StatefulWidget {
+  const AppSelect({super.key, required this.select, required this.builder});
+  final T Function(AppState app) select;
+  final Widget Function(BuildContext context, AppState app, T value) builder;
+
+  @override
+  State<AppSelect<T>> createState() => _AppSelectState<T>();
+}
+
+class _AppSelectState<T> extends State<AppSelect<T>> {
+  late final AppState _app = context.appRead;
+  late T _value = widget.select(_app);
+
+  void _look() {
+    final v = widget.select(_app);
+    if (v != _value) setState(() => _value = v);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _app.addListener(_look);
+  }
+
+  @override
+  void dispose() {
+    _app.removeListener(_look);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _app, _value = widget.select(_app));
 }
 
 extension AppContext on BuildContext {

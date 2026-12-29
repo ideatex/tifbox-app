@@ -1,14 +1,10 @@
-import 'package:flutter/services.dart';
-
-import 'core/ui.dart';
-import 'data/app_state.dart';
-import 'main.dart';
+import 'app.dart';
+import 'data/live_api.dart';
 import 'partner/partner_app.dart';
+import 'partner/partner_live.dart';
 import 'partner/partner_state.dart';
 
-/// TIFBOX Delivery Partner app.  Run: flutter run -t lib/main_partner.dart
-void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(statusBarColor: Colors.transparent));
-  runApp(TifboxApp(state: AppState(), partner: PartnerState(), home: const PartnerRoot()));
-}
+/// TIFBOX rider app.  Run: flutter run -t lib/main_partner.dart
+/// With SUPABASE_URL and SUPABASE_ANON_KEY set it talks to Supabase; a debug
+/// build without them uses sample data.
+void main() => runStaffApp(title: 'TIFBOX Rider', partner: LiveConfig.isSet ? PartnerState(LivePartnerApi()) : null, home: const PartnerRoot());

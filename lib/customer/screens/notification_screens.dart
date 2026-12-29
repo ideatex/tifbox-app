@@ -3,6 +3,7 @@ import '../../data/app_state.dart';
 import '../../data/models.dart';
 import 'order_screens.dart';
 import 'shell.dart';
+import 'upi_payment_screen.dart';
 
 // ============================================================ 32 Notifications (tab)
 
@@ -11,8 +12,12 @@ class NotificationsScreen extends StatelessWidget {
   final ScrollController? controller;
 
   @override
-  Widget build(BuildContext context) {
-    final app = context.app;
+  Widget build(BuildContext context) => AppSelect(
+        select: (a) => (a.scenario, a.offerAlerts, a.hiddenAlerts.length, AppState.stamp(a.notifications)),
+        builder: (context, app, _) => _page(context, app),
+      );
+
+  Widget _page(BuildContext context, AppState app) {
     return Scaffold(
       appBar: TAppBar(
         title: 'Notifications',
@@ -22,17 +27,19 @@ class NotificationsScreen extends StatelessWidget {
       ),
       body: AsyncView<List<AppNotification>>(
         key: ValueKey('notif-${app.scenario}'),
-        load: () => context.api.notifications(),
-        isEmpty: (l) => l.isEmpty,
-        empty: const EmptyState(tone: StateTone.success, icon: Icons.notifications_active_rounded, title: "You're all caught up", message: 'Order updates, tiffin pickups and offers will appear here.'),
+        load: app.loadAlerts,
+        cached: () => app.knownAlerts,
+        onRefresh: app.forget,
+        isEmpty: (_) => app.scenario == DemoScenario.empty || app.alerts.isEmpty,
+        empty: const EmptyState(tone: StateTone.success, icon: TIcons.bellRing, title: "You're all caught up", message: 'Order, plan and payment updates will appear here.'),
         builder: (context, _, _) {
-          final list = app.notifications;
+          final list = app.alerts;
           final unread = list.where((n) => !n.read).toList();
           final earlier = list.where((n) => n.read).toList();
           return ListView(controller: controller, physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(TSpace.page, 0, TSpace.page, TSpace.xl), children: [
-            if (unread.isNotEmpty) ...[Text('NEW', style: TText.overline.brand), const SizedBox(height: TSpace.sm)],
+            if (unread.isNotEmpty) SectionHeader.flush('New', trailing: TBadge('${unread.length}', tone: Tone.peach)),
             for (final n in unread) _NotifTile(n),
-            if (earlier.isNotEmpty) ...[const SizedBox(height: TSpace.md), Text('EARLIER', style: TText.overline.muted), const SizedBox(height: TSpace.sm)],
+            if (earlier.isNotEmpty) const SectionHeader.flush('Earlier'),
             for (final n in earlier) _NotifTile(n),
           ]);
         },
@@ -53,9 +60,11 @@ class _NotifTile extends StatelessWidget {
       NotifKind.offer => (TColors.tertiary, TColors.tertiaryContainer),
       NotifKind.tiffin => (TColors.success, TColors.successContainer),
       NotifKind.plan => (TColors.warning, TColors.warningContainer),
+      NotifKind.payment => (TColors.success, TColors.successContainer),
+      NotifKind.general => (TColors.primary, TColors.secondaryContainer),
     };
     return Padding(
-      padding: const EdgeInsets.only(bottom: TSpace.sm),
+      padding: const EdgeInsets.only(bottom: TSpace.md),
       child: Dismissible(
         key: ValueKey(n.id),
         direction: DismissDirection.endToStart,
@@ -63,18 +72,18 @@ class _NotifTile extends StatelessWidget {
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: TSpace.xl),
           decoration: BoxDecoration(color: TColors.errorContainer, borderRadius: TRadius.card),
-          child: const Icon(Icons.delete_rounded, color: TColors.error),
+          child: const Icon(TIcons.trash, color: TColors.error),
         ),
         onDismissed: (_) {
-          final i = app.notifications.indexOf(n);
-          app.update(() => app.notifications.remove(n));
-          showTSnack(context, 'Notification removed', action: 'Undo', onAction: () => app.update(() => app.notifications.insert(i, n)));
+          app
+            ..markRead([n.id])
+            ..hideAlert(n.id);
+          showTSnack(context, 'Notification removed', action: 'Undo', onAction: () => app.hideAlert(n.id, hide: false));
         },
         child: TCard(
-          color: n.read ? TColors.surface : TColors.primaryTint,
           onTap: () => context.push(NotificationDetailScreen(id: n.id)),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            IconWell(n.icon, color: color, background: bg),
+            IconWell(n.icon, size: 48, color: color, background: bg),
             const SizedBox(width: TSpace.md),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -111,13 +120,7 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final app = context.appRead;
-      final i = app.notifications.indexWhere((n) => n.id == widget.id);
-      if (i < 0) return;
-      final n = app.notifications[i];
-      if (!n.read) {
-        app.update(() => app.notifications[i] = AppNotification(id: n.id, kind: n.kind, title: n.title, body: n.body, ago: n.ago, read: true, orderId: n.orderId));
-      }
+      context.appRead.markRead([widget.id]);
     });
   }
 
@@ -125,33 +128,43 @@ class _NotificationDetailScreenState extends State<NotificationDetailScreen> {
   Widget build(BuildContext context) {
     final app = context.app;
     final f = app.notifications.where((n) => n.id == widget.id);
-    if (f.isEmpty) return const Scaffold(appBar: TAppBar(title: 'Notification'), body: EmptyState(icon: Icons.notifications_off_rounded, title: 'Notification removed', message: 'This notification is no longer available.'));
+    if (f.isEmpty) return const Scaffold(appBar: TAppBar(title: 'Notification'), body: EmptyState(icon: TIcons.bellOff, title: 'Notification removed', message: 'This notification is no longer available.'));
     final n = f.first;
-    final isOrder = n.kind == NotifKind.order && n.orderId != null;
+    final order = app.orders.where((o) => o.id == n.orderId).firstOrNull;
+    final open = order != null && (order.state == OrderState.live || order.state == OrderState.scheduled);
     return Scaffold(
       appBar: const TAppBar(title: 'Notification'),
       body: ListView(padding: const EdgeInsets.fromLTRB(TSpace.page, TSpace.sm, TSpace.page, TSpace.xl), children: [
-        Center(child: IconWell(n.icon, size: 64, background: TColors.secondaryContainer)),
+        TCard(
+          padding: const EdgeInsets.symmetric(horizontal: TSpace.page, vertical: TSpace.section),
+          child: Column(children: [
+        IconWell(n.icon, size: 88),
         const SizedBox(height: TSpace.lg),
-        Center(child: Text(n.orderId != null ? 'ORDER #${n.orderId} · ${n.ago.toUpperCase()}' : n.ago.toUpperCase(), style: TText.mono)),
+        Center(child: Text(n.orderId != null ? 'ORDER #${orderRef(n.orderId!)} · ${n.ago.toUpperCase()}' : n.ago.toUpperCase(), style: TText.mono)),
         const SizedBox(height: TSpace.sm),
-        Text(isOrder ? 'Your Lunch Tiffin is on the way!' : n.title, style: TText.display, textAlign: TextAlign.center),
+        Text(n.title, style: TText.headlineLg, textAlign: TextAlign.center),
         const SizedBox(height: TSpace.md),
         Text(
-          isOrder ? 'Delivery partner Ramesh has picked up your Lunch Office Thali from Amma\'s Spice Kitchen and is heading to 42 Indiranagar 12th Main.' : n.body,
+          n.body,
           style: TText.bodyLg.muted,
           textAlign: TextAlign.center,
         ),
-        if (isOrder) ...[
-          const SizedBox(height: TSpace.xl),
-          const TNotice('Please keep ₹216 ready in cash for your Lunch & Dinner order.', title: 'Cash on Delivery Reminder', icon: Icons.payments_rounded, tone: Tone.warning),
+          ]),
+        ),
+        if (open && !order.upi && order.pay != PayState.paid && order.total > 0) ...[
+          const SizedBox(height: TSpace.lg),
+          const TNotice('Please keep the amount ready in cash for the delivery partner.', title: 'Cash on Delivery', icon: TIcons.cash, tone: Tone.warning),
         ],
       ]),
       bottomNavigationBar: StickyBar(
-        child: isOrder
-            ? TButton('Track Live Order', icon: Icons.near_me_rounded, onPressed: () => context.push(TrackingScreen(orderId: n.orderId!)))
+        child: order != null
+            ? order.waitsForUpi
+                ? TButton('Pay ${rupees(order.total)} by UPI', icon: TIcons.mobile, onPressed: () => context.push(UpiPaymentScreen(orderId: order.id)))
+                : open
+                ? TButton('Track Live Order', icon: TIcons.navigation, onPressed: () => context.push(TrackingScreen(orderId: order.id)))
+                : TButton('View order', icon: TIcons.receipt, onPressed: () => context.push(OrderDetailsScreen(orderId: order.id)))
             : n.kind == NotifKind.offer
-                ? TButton('Explore Weekly Plans', onPressed: () {
+                ? TButton('Explore kitchens', onPressed: () {
                     Navigator.pop(context);
                     CustomerShell.switchTab(context, 0);
                   })
